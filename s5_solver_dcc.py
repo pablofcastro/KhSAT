@@ -41,12 +41,17 @@ def get_all_atomic_vars(node):
     return vars_set
 
 
-def satS5(formula, intohylo=False, enable_iwb=True):
+def satS5(formula, intohylo=False, enable_iwb=True, verbose=False):
     overall_start = time.perf_counter()
 
     # 1. Parse formula
     t0 = time.perf_counter()
     parsed_form = s5parser.parse(formula, intohylo=intohylo)
+
+    if verbose:
+        print("Parsed Formula:")
+        print(parsed_form)
+
     parse_time = time.perf_counter() - t0
 
     # 2. Transform to Negation Normal Form (NNF) & Modal Collapse
@@ -56,6 +61,11 @@ def satS5(formula, intohylo=False, enable_iwb=True):
 
     collapse_visitor = s5nf.ModalCollapse()
     simplified_nnf = nnf_form.accept(collapse_visitor)
+
+    if verbose:
+        print("NNF Formula:")
+        print(simplified_nnf)
+
     nnf_time = time.perf_counter() - t1
 
     # 3. Compute DCC max world bound
@@ -84,6 +94,10 @@ def satS5(formula, intohylo=False, enable_iwb=True):
         boolean_form = simplified_nnf.accept(sat_visitor, 1)
         total_sat_trans_time += (time.perf_counter() - t_trans)
 
+        if verbose:
+            print(f"Boolean Formula (W={current_W}):")
+            print(boolean_form)
+
         s = Solver()
         if is_and(boolean_form):
             s.add(*boolean_form.children())
@@ -105,6 +119,11 @@ def satS5(formula, intohylo=False, enable_iwb=True):
 
     # 6. Model Verification for SAT
     if res == sat and final_z3_model is not None:
+
+        if verbose:
+            print("Model:")
+            print(final_z3_model)
+
         all_vars = get_all_atomic_vars(simplified_nnf)
         worlds_list = list(range(1, final_worlds_used + 1))
         ctx = main_ctx()
@@ -149,10 +168,10 @@ if __name__ == "__main__":
     if args.verbose:
         verbose = True
     if args.form:
-        satS5(args.form, intohylo=args.intohylo)
+        satS5(args.form, intohylo=args.intohylo, verbose=args.verbose)
     elif args.file:
         with open(args.file, "r") as f:
-            satS5(f.read(), intohylo=args.intohylo)
+            satS5(f.read(), intohylo=args.intohylo, verbose=args.verbose)
     else:
         parser.print_help(sys.stderr)
         sys.exit(1)
