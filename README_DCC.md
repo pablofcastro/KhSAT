@@ -88,19 +88,25 @@ cd KhSAT
 Now, from the command line you can execute:
 
 ```bash
-python s5_solver_dcc.py
+python3 s5_solver_dcc.py
 ```
 
 
-and you will see all the options for the solver. A simple example:
+and you will see all the options for the solver. The direct encoding is used by default:
 
 ```bash
-python s5_solver_dcc.py -i "E E x"
+python3 s5_solver_dcc.py -i "E E x"
+```
+
+To use the constraint-based encoding instead, pass `--encoding constraints`:
+
+```bash
+python3 s5_solver_dcc.py --encoding constraints -i "E E x"
 ```
 
 It can also be executed using the following command with the intohylo format:
 ```bash
-python s5_solver_dcc.py --intohylo -i "begin <r1> <r1> p1 end"
+python3 s5_solver_dcc.py --intohylo -i "begin <r1> <r1> p1 end"
 ```
 
 
@@ -109,12 +115,12 @@ This will check whether the S5 formula "E(E(X))" is SAT.
 The solver also accepts files as inputs with the option -f. For example:
 
 ```bash
-python s5_solver_dcc.py -f Examples/formula1.s5
+python3 s5_solver_dcc.py -f Examples/formula1.s5
 ```
 
 Other variant is:
 ```bash
-python s5_solver_dcc.py --intohylo -f Examples/formula1.intohylo
+python3 s5_solver_dcc.py --intohylo -f Examples/formula1.intohylo
 ```
 
 ### Options
@@ -123,13 +129,39 @@ python s5_solver_dcc.py --intohylo -f Examples/formula1.intohylo
 - `-f`, `--file` - the file with the formula
 - `-v`, `--verbose` - increase output verbosity
 - `--intohylo` - interprets diamonds as `<r1>` and boxes as `[r1]`
+- `--encoding {direct,constraints}` - SAT translation mode (`direct` by default)
+
+### Encoding modes: `direct` vs. `constraints`
+
+Both modes solve the same formula over the world bounds selected by DCC/IWB, but
+translate modal operators differently:
+
+- **`direct`** (default) expands each box or diamond directly into a conjunction or
+  disjunction over the worlds in the current bound. It uses Z3's default context and
+  does not create modal auxiliary variables or auxiliary constraints.
+- **`constraints`** represents each modal subformula with a fresh Boolean auxiliary
+  variable and adds an equivalence constraint connecting it to the expansion over the
+  current worlds. It creates a separate Z3 context and solver for each IWB bound.
+  After an UNSAT attempt, it releases that attempt's translation and solver state and
+  invokes garbage collection; a SAT attempt keeps its context alive through model
+  verification.
+
+In verbose output, both modes show the propositional variables in the final model;
+the auxiliary modal variables used internally by `constraints` are omitted. Neither
+encoding is guaranteed to be faster for every formula, so select a mode explicitly
+when comparing their performance:
+
+```bash
+python3 s5_solver_dcc.py -i "E E x"                         # direct
+python3 s5_solver_dcc.py --encoding constraints -i "E E x"  # constraints
+```
 
 ## Benchmarks
 
 ### Run the test suite
 
 ```bash
-python test.py
+python3 test.py
 ```
 `test.py` runs the deterministic test suite of the solver. It pushes 22 edge cases -
 propositional basics, violations of the S5 axioms K, T, 4 and 5, modal dualities,
@@ -138,7 +170,13 @@ box/diamond conflicts and nested modal depth - through the internal pipeline
 one returns the expected SAT/UNSAT verdict, re-verifying every SAT model with the Kripke
 `S5ModelChecker`. Three extra cases check the robustness of the model checker itself
 (invalid root world, orphan world in the valuation, corrupted model). The suite finishes
-with a summary of the passed tests.
+with a summary of the passed tests. By default, it runs every case with both encodings.
+To run only one encoding, pass `--encoding direct` or `--encoding constraints`:
+
+```bash
+python3 test.py --encoding direct
+python3 test.py --encoding constraints
+```
 
 > Note: the formulas are built directly in the AST, so this script does not exercise the
 parser.
@@ -147,11 +185,17 @@ parser.
 
 
 ```bash
-python test_fuzzing_dcc.py
+python3 test_fuzzing_dcc.py
 ```
 `test_fuzzing_dcc.py` stresses the DCC chromatic bound with incompatible-diamond cliques
 (K3 and K4, requiring at least 3 and 4 worlds) and then fuzzes 50 random S5 formulas,
-verifying that every SAT model is accepted by the `S5ModelChecker`.
+verifying that every SAT model is accepted by the `S5ModelChecker`. By default, it runs
+both encodings. To run only one:
+
+```bash
+python3 test_fuzzing_dcc.py --encoding direct
+python3 test_fuzzing_dcc.py --encoding constraints
+```
 
 ### Compare against Cheetah
 
@@ -169,17 +213,25 @@ The solver also accepts formulas in the default S5 format, but the comparison sc
 Run from the main folder (`KhSAT`):
 
 ```bash
-python Benchmark/scriptsS5/cheetah_benchmarks.py --runs 5 --timeout 300
+python3 Benchmark/scriptsS5/cheetah_benchmarks.py --runs 5 --timeout 300
 ```
 
-Each formula is solved by both solvers `--runs` times and the median time is reported. The results are saved in `tiempos_comparacion/cheetah_vs_khsat.csv` with the verdicts (SAT/UNSAT), generated Kripke worlds, solver times, the speedup `total_time_cheetah / total_time_khsat` and the Kripke model verification for KhSAT. A summary with the soundness match, verified models and win counts for each solver is printed at the end.
+Each formula is run once by default (`--runs 1`). To repeat measurements, set `--runs` to the desired number; the CSV records one raw timing row per run, while the console summary aggregates runs per formula. Formula files are processed alphabetically by filename. The benchmark uses a process pool and runs formulas sequentially by default to limit memory use; set `--workers` to process multiple formulas concurrently. At most that many formulas are submitted at a time. KhSAT and Cheetah run one after the other for each formula.
+
+The script creates and checkpoints `tiempos_comparacion/cheetah_vs_khsat.csv` while the benchmark is running. It writes the header immediately and adds one row per formula and repetition when that repetition starts. Each row is updated at stage changes and at least once per second during a long stage, so a killed solver leaves a readable partial CSV while completed repetitions remain saved. Repetitions not yet started are absent. The `status`, `run`, `khsat_stage`, and `khsat_stage_elapsed` columns show whether a repetition is running or done, its repetition number, the current KhSAT stage, and elapsed time in that stage. Timing columns contain that individual repetition's measurements (not a median); verdicts, worlds, and model verification are also per repetition. `cheetah_error` and `cheetah_return_code` record Cheetah's stderr/reason and process exit code if it fails. The final console summary still aggregates results per formula. If a run returns Timeout (TO) or Error (ERR), completed stages keep their measured values and unfinished stages remain `-1.0`. A timeout reports the timeout limit as total time.
+
+KhSAT emits a stage marker on entry and its timing when that stage completes. The benchmark reads this output while KhSAT runs and periodically saves it, so if a stage crashes or times out the CSV identifies the active stage and preserves earlier timings. KhSAT's output separates parsing, NNF/simplification, DCC calculation, SAT translation, Z3 setup, Z3 solving, and model verification. Its `Total time` includes verification. `To SAT time` includes DCC calculation and SAT translation. The speedup column compares the solvers' reported total times; interpret it cautiously because KhSAT measures elapsed time while Cheetah reports its own internal timing.
+
+Speedup is `-1.0` when either solver has a TO/ERR result. The `match` column is populated only when both solvers return SAT or UNSAT; TO/ERR comparisons are left blank and are not counted as soundness mismatches. A mismatch is counted only when one solver returns SAT and the other returns UNSAT.
 
 An example for execute benchmarks compare with Cheetah:
 ``` bash
-LD_LIBRARY_PATH=$(mise where python@2.7.18)/lib python3 ./Benchmark/scriptsS5/cheetah_benchmarks.py \                            
+LD_LIBRARY_PATH=$(mise where python@2.7.18)/lib python3 ./Benchmark/scriptsS5/cheetah_benchmarks.py \
+  --encoding constraints \
   --folder Benchmark/formulasCheetah/... \
   --cheetah-bin /home/.../S5Cheetah2.0_bin/Cheetah2.0 \
-  --solver-script s5_solver_dcc.py
+  --solver-script s5_solver_dcc.py \
+  --workers 4
 ```
 
 #### Options
@@ -187,9 +239,11 @@ LD_LIBRARY_PATH=$(mise where python@2.7.18)/lib python3 ./Benchmark/scriptsS5/ch
 - `--folder` - folder with the benchmark formulas (default: `formulasCheetahS5`)
 - `--cheetah-bin` - path to the Cheetah2.0 executable (default: `./Cheetah2.0`)
 - `--solver-script` - path to the KhSAT solver (default: `s5_solver_dcc.py`)
-- `--runs` - executions per formula for the median time (default: `1`)
+- `--encoding` - KhSAT encoding: `direct` (default) or `constraints`
+- `--runs` - executions per formula (default: `1`; every execution gets its own CSV row)
 - `--timeout` - timeout in seconds per solver run (default: `300`)
+- `--workers` - formulas processed concurrently (default: `1`; increase cautiously for memory-heavy formulas)
 
-> Note: absolute paths are used as given; relative paths for `--folder`, `--cheetah-bin` and `--solver-script` are resolved from the project root, not from the current directory. The output CSV is written relative to the directory where you run the script.
+> Note: with `--workers 1`, formulas are processed sequentially. With a larger value, separate worker processes run formulas concurrently, while both solvers for each formula remain sequential. Increasing workers can increase memory use substantially; it does not force each solver to use multiple CPU threads. Absolute paths are used as given; relative paths for `--folder`, `--cheetah-bin` and `--solver-script` are resolved from the project root, not from the current directory. The CSV is written relative to the directory where you run the script.
 
 Previous comparison results can be found in the `tiempos_comparacion/` folder.
