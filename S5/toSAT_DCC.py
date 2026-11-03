@@ -4,7 +4,7 @@ S5 to Z3 propositional translator using DCC compressed world universe bounds.
 
 import S5.AST_S5 as ast
 import S5.form_visitor as visitor
-from z3 import Bool, BoolRef, BoolVal, main_ctx, z3core
+from z3 import Bool, BoolRef, BoolVal, FreshBool, main_ctx, z3core
 
 
 def fast_and(args, ctx=None):
@@ -112,3 +112,35 @@ class ToSAT(visitor.FormulaVisitor):
 
         self.modal_cache[nodo_id] = res
         return res
+
+class ToSATConstraint(ToSAT):
+
+    def __init__(self, size, diamond_colors=None, ctx=None):
+        super().__init__(size, diamond_colors)
+        self.ctx = main_ctx() if ctx is None else ctx
+        self.modal_aux_vars = {}
+        self.aux_constraints = []
+
+    def visit_box(self, boxexp, info=None):
+        nodo_id = id(boxexp)
+        if nodo_id in self.modal_aux_vars:
+            return self.modal_aux_vars[nodo_id]
+
+        aux_var = FreshBool("khsat_box", ctx=self.ctx)
+        self.modal_aux_vars[nodo_id] = aux_var
+        subform = boxexp.operand
+        subforms = [subform.accept(self, i + 1) for i in range(self.size)]
+        self.aux_constraints.append(aux_var == fast_and(subforms, self.ctx))
+        return aux_var
+
+    def visit_diamond(self, diamondexp, info=None):
+        nodo_id = id(diamondexp)
+        if nodo_id in self.modal_aux_vars:
+            return self.modal_aux_vars[nodo_id]
+
+        aux_var = FreshBool("khsat_diamond", ctx=self.ctx)
+        self.modal_aux_vars[nodo_id] = aux_var
+        subform = diamondexp.operand
+        subforms = [subform.accept(self, i + 1) for i in range(self.size)]
+        self.aux_constraints.append(aux_var == fast_or(subforms, self.ctx))
+        return aux_var
