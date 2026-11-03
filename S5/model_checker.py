@@ -34,48 +34,60 @@ class S5ModelChecker:
             )
 
         self.V = valuation
+        self.eval_cache = {}
 
     def evaluate(self, node, w):
         """Evaluación recursiva directa bajo semántica de Kripke."""
         if w not in self.W:
             raise ValueError(f"Intento de evaluar en un mundo inexistente: {w}")
 
+        cache_key = (id(node), w)
+        if cache_key in self.eval_cache:
+            return self.eval_cache[cache_key]
+
+        result = False
+        
         if isinstance(node, ast.Var):
             # Convención de Mundo Cerrado (CWA)
-            return self.V.get((node.name, w), False)
+            result = self.V.get((node.name, w), False)
 
         elif isinstance(node, ast.Not):
-            return not self.evaluate(node.operand, w)
+            result = not self.evaluate(node.operand, w)
 
         elif isinstance(node, ast.And):
-            return self.evaluate(node.left, w) and self.evaluate(node.right, w)
+            result = self.evaluate(node.left, w) and self.evaluate(node.right, w)
 
         elif isinstance(node, ast.Or):
-            return self.evaluate(node.left, w) or self.evaluate(node.right, w)
+            result = self.evaluate(node.left, w) or self.evaluate(node.right, w)
 
         elif isinstance(node, ast.Box):
             # Semántica S5: Accesibilidad universal sobre W
-            return all(self.evaluate(node.operand, wp) for wp in self.W)
+            result = all(self.evaluate(node.operand, wp) for wp in self.W)
 
         elif isinstance(node, ast.Diamond):
             # Semántica S5: Accesibilidad universal sobre W
-            return any(self.evaluate(node.operand, wp) for wp in self.W)
+            result = any(self.evaluate(node.operand, wp) for wp in self.W)
 
         elif isinstance(node, ast.Top):
-            return True
+            result = True
 
         elif isinstance(node, ast.Bot):
-            return False
+            result = False
 
-        # Verificación por nombre de clase para nodos no reducidos
-        node_type = node.__class__.__name__
-        if node_type in ("Imp", "Implies"):
-            return (not self.evaluate(node.left, w)) or self.evaluate(node.right, w)
-        elif node_type in ("Equiv", "Iff"):
-            return self.evaluate(node.left, w) == self.evaluate(node.right, w)
+        else:
+            # Verificación por nombre de clase para nodos no reducidos
+            node_type = node.__class__.__name__
+            if node_type in ("Imp", "Implies"):
+                result = (not self.evaluate(node.left, w)) or self.evaluate(node.right, w)
+            elif node_type in ("Equiv", "Iff"):
+                result = self.evaluate(node.left, w) == self.evaluate(node.right, w)
+            else:
+                raise TypeError(f"Tipo de nodo AST no reconocido: {type(node)} ({node_type})")
 
-        raise TypeError(f"Tipo de nodo AST no reconocido: {type(node)} ({node_type})")
+        self.eval_cache[cache_key] = result
+        return result
 
     def verify(self, formula_ast):
         """Verifica la fórmula en el mundo raíz del modelo."""
+        self.eval_cache.clear()
         return self.evaluate(formula_ast, self.root_world)
