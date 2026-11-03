@@ -1,23 +1,27 @@
 """
 Suite de Pruebas Extrema y Casos Borde para KhSAT (S5 Solver & Model Checker).
-Ejecutar con: python3 test_khsat_suite.py
+Ejecutar con: python3 test.py
 """
 
 import traceback
+import argparse
 import S5.AST_S5 as ast
 import S5.dcc as dcc
 import S5.NNFVisitor as tonnf
 import S5.s5_nf as s5nf
 import S5.toSAT_DCC as tosat
 from S5.model_checker import S5ModelChecker
-from z3 import Bool, Solver, is_and, is_true, main_ctx, sat, unsat, unknown
+from z3 import Bool, Context, Solver, is_true, main_ctx, sat, unsat, unknown
 
 
-def solve_formula_internal(ast_node):
+def solve_formula_internal(ast_node, encoding):
     """
     Ejecuta el pipeline interno de KhSAT sobre un nodo AST
     y devuelve el veredicto ('SAT', 'UNSAT', 'UNKNOWN') y la verificación del Model Checker.
     """
+    if encoding not in ("direct", "constraints"):
+        raise ValueError("encoding debe ser 'direct' o 'constraints'")
+
     nnf = ast_node.accept(tonnf.ToNNF())
     simplified = nnf.accept(s5nf.ModalCollapse())
     max_w, colors = dcc.compute_dcc_worlds(simplified)
@@ -28,22 +32,34 @@ def solve_formula_internal(ast_node):
     final_res = unknown
     final_w = max_w
     final_model = None
+    final_ctx = None
 
     for W in bounds:
-        translator = tosat.ToSAT(size=W, diamond_colors=colors)
+        if encoding == "constraints":
+            iter_ctx = Context()
+            translator = tosat.ToSATConstraint(
+                size=W,
+                diamond_colors=colors,
+                ctx=iter_ctx,
+            )
+        else:
+            iter_ctx = None
+            translator = tosat.ToSAT(size=W, diamond_colors=colors)
+
         sat_form = simplified.accept(translator, 1)
 
-        s = Solver()
-        if is_and(sat_form):
-            s.add(*sat_form.children())
-        else:
-            s.add(sat_form)
+        s = Solver(ctx=iter_ctx) if iter_ctx is not None else Solver()
+        s.add(sat_form)
+        if encoding == "constraints":
+            for constraint in translator.aux_constraints:
+                s.add(constraint)
 
         c_res = s.check()
         if c_res == sat:
             final_res = sat
             final_w = W
             final_model = s.model()
+            final_ctx = iter_ctx
             break
         elif c_res == unsat:
             final_res = unsat
@@ -65,7 +81,7 @@ def solve_formula_internal(ast_node):
 
         _get_vars(simplified)
         explicit_worlds = list(range(1, final_w + 1))
-        ctx = main_ctx()
+        ctx = final_ctx if encoding == "constraints" else main_ctx()
 
         valuation = {}
         for w in explicit_worlds:
@@ -128,7 +144,7 @@ TEST_CASES = [
 ]
 
 
-def run_test_suite():
+def run_test_suite(encoding="both"):
     print("=" * 75)
     print(" 🚀 INICIANDO SUITE DE PRUEBAS EXTREMA PARA KhSAT Y S5ModelChecker")
     print("=" * 75)
@@ -136,25 +152,33 @@ def run_test_suite():
     passed = 0
     failed = 0
 
-    for idx, (name, formula_ast, expected) in enumerate(TEST_CASES, 1):
-        print(f"[{idx:02d}/{len(TEST_CASES):02d}] {name:<45} ... ", end="")
-        try:
-            verdict, verified, worlds_used = solve_formula_internal(formula_ast)
+    encodings = ("direct", "constraints") if encoding == "both" else (encoding,)
+    total_tests = len(TEST_CASES) * len(encodings)
+    test_idx = 0
+    for encoding in encodings:
+        print(f"\n--- Encoding: {encoding} ---")
+        for name, formula_ast, expected in TEST_CASES:
+            test_idx += 1
+            print(f"[{test_idx:02d}/{total_tests:02d}] {name:<45} ... ", end="")
+            try:
+                verdict, verified, worlds_used = solve_formula_internal(
+                    formula_ast, encoding
+                )
 
-            if verdict == expected:
-                if verdict == "SAT" and not verified:
-                    print("❌ FALLÓ (Model Checker rechazó el modelo SAT)")
-                    failed += 1
+                if verdict == expected:
+                    if verdict == "SAT" and not verified:
+                        print("❌ FALLÓ (Model Checker rechazó el modelo SAT)")
+                        failed += 1
+                    else:
+                        print(f"✅ PASÓ [{verdict}] (W={worlds_used})")
+                        passed += 1
                 else:
-                    print(f"✅ PASÓ [{verdict}] (W={worlds_used})")
-                    passed += 1
-            else:
-                print(f"❌ FALLÓ (Obtenido: {verdict}, Esperado: {expected})")
+                    print(f"❌ FALLÓ (Obtenido: {verdict}, Esperado: {expected})")
+                    failed += 1
+            except Exception as e:
+                print(f"💥 EXCEPCIÓN: {e}")
+                traceback.print_exc()
                 failed += 1
-        except Exception as e:
-            print(f"💥 EXCEPCIÓN: {e}")
-            traceback.print_exc()
-            failed += 1
 
     print("\n" + "=" * 75)
     print(" 🧪 EJECUTANDO PRUEBAS UNITARIAS DE INYECCIÓN DE FALLOS EN S5ModelChecker")
@@ -197,10 +221,18 @@ def run_test_suite():
 
     print("\n" + "=" * 75)
     print(f" RESUMEN FINAL:")
-    print(f"  • Pruebas de Pipeline y Semántica S5 : {passed}/{len(TEST_CASES)} Pasadas")
+    print(f"  • Pruebas de Pipeline y Semántica S5 : {passed}/{total_tests} Pasadas")
     print(f"  • Pruebas de Robustez Model Checker : {mc_passed}/{mc_passed + mc_failed} Pasadas")
     print("=" * 75)
 
 
 if __name__ == "__main__":
-    run_test_suite()
+    parser = argparse.ArgumentParser(description="Ejecuta la suite de pruebas KhSAT.")
+    parser.add_argument(
+        "--encoding",
+        choices=("direct", "constraints", "both"),
+        default="both",
+        help="Encoding a probar (default: both)",
+    )
+    args = parser.parse_args()
+    run_test_suite(args.encoding)
