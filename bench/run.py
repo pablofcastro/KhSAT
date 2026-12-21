@@ -10,6 +10,8 @@ from pathlib import Path
 
 from . import common
 
+SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver_dcc.py"
+
 CSV_FIELDS = [
     "instance",
     "form",
@@ -162,24 +164,11 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument(
-        "--solver-script",
-        type=Path,
-        default=Path(__file__).resolve().parents[1] / "s5_solver_dcc.py",
-    )
-    parser.add_argument(
         "--encoding", choices=("direct", "constraints"), default="direct"
-    )
-    parser.add_argument(
-        "--syntax", choices=("auto", "s5", "intohylo"), default="auto"
     )
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument(
-        "--manifest",
-        type=Path,
-        help="Optional campaign manifest.csv keyed by formula filename",
-    )
     parser.add_argument(
         "--output", type=Path, default=Path("results/raw/khsat_runs.csv")
     )
@@ -193,12 +182,9 @@ def main():
     if not formulas:
         raise SystemExit(f"No .s5 or .intohylo formulas found in {args.folder}")
 
-    manifest_path = args.manifest
-    if manifest_path is None:
-        candidate = args.folder / "manifest.csv"
-        manifest_path = candidate if candidate.exists() else None
+    manifest_path = args.folder / "manifest.csv"
     manifest_rows = {}
-    if manifest_path is not None:
+    if manifest_path.exists():
         try:
             manifest_rows = load_manifest(manifest_path)
         except ValueError as exc:
@@ -213,7 +199,7 @@ def main():
 
     metadata_cache = {}
     for path in formulas:
-        syntax = common.formula_syntax(path, args.syntax)
+        syntax = common.formula_syntax(path)
         try:
             metadata = common.filename_metadata(path)
             manifest_row = manifest_rows.get(path.name)
@@ -225,7 +211,7 @@ def main():
                         if key not in ("instance",)
                     }
                 )
-            metadata.update(common.analyze_formula(path, args.syntax))
+            metadata.update(common.analyze_formula(path))
             metadata["syntax"] = syntax
         except Exception as exc:
             metadata = {"error": f"metadata error: {exc}"}
@@ -243,10 +229,10 @@ def main():
         with ThreadPoolExecutor(max_workers=args.workers) as executor:
             futures = {}
             for path, run_index in tasks:
-                syntax = common.formula_syntax(path, args.syntax)
+                syntax = common.formula_syntax(path)
                 future = executor.submit(
                     run_solver,
-                    args.solver_script,
+                    SOLVER_SCRIPT,
                     path,
                     syntax,
                     args.encoding,

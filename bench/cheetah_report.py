@@ -10,8 +10,6 @@ from pathlib import Path
 GROUP_FIELDS = {
     "variant": ("variant",),
     "family": ("variant", "formula_family"),
-    "syntax": ("variant", "syntax"),
-    "all": ("manifest", "variant", "algorithm", "formula_family", "syntax"),
 }
 
 METRIC_FIELDS = [
@@ -34,13 +32,7 @@ METRIC_FIELDS = [
     "cheetah_timeout",
     "cheetah_error",
     "median_total_time_khsat",
-    "mean_total_time_khsat",
-    "sum_total_time_khsat",
-    "max_total_time_khsat",
     "median_total_time_cheetah",
-    "mean_total_time_cheetah",
-    "sum_total_time_cheetah",
-    "max_total_time_cheetah",
     "median_speedup",
     "geomean_speedup",
 ]
@@ -81,18 +73,6 @@ def _round(value):
 
 def _median(values):
     return _round(statistics.median(values)) if values else -1.0
-
-
-def _mean(values):
-    return _round(statistics.fmean(values)) if values else -1.0
-
-
-def _sum(values):
-    return _round(sum(values)) if values else -1.0
-
-
-def _max(values):
-    return _round(max(values)) if values else -1.0
 
 
 def _geomean(values):
@@ -174,13 +154,7 @@ def _finalize(group):
         "cheetah_timeout": group["cheetah_timeout"],
         "cheetah_error": group["cheetah_error"],
         "median_total_time_khsat": _median(group["khsat_times"]),
-        "mean_total_time_khsat": _mean(group["khsat_times"]),
-        "sum_total_time_khsat": _sum(group["khsat_times"]),
-        "max_total_time_khsat": _max(group["khsat_times"]),
         "median_total_time_cheetah": _median(group["cheetah_times"]),
-        "mean_total_time_cheetah": _mean(group["cheetah_times"]),
-        "sum_total_time_cheetah": _sum(group["cheetah_times"]),
-        "max_total_time_cheetah": _max(group["cheetah_times"]),
         "median_speedup": _median(group["speedups"]),
         "geomean_speedup": _geomean(group["speedups"]),
     }
@@ -300,17 +274,11 @@ def print_report(summary, group_by="variant"):
         )
         print(
             "  KhSAT time: "
-            f"median={_display(row['median_total_time_khsat'])} "
-            f"mean={_display(row['mean_total_time_khsat'])} "
-            f"sum={_display(row['sum_total_time_khsat'])} "
-            f"max={_display(row['max_total_time_khsat'])}"
+            f"median={_display(row['median_total_time_khsat'])}"
         )
         print(
             "  Cheetah time: "
-            f"median={_display(row['median_total_time_cheetah'])} "
-            f"mean={_display(row['mean_total_time_cheetah'])} "
-            f"sum={_display(row['sum_total_time_cheetah'])} "
-            f"max={_display(row['max_total_time_cheetah'])}"
+            f"median={_display(row['median_total_time_cheetah'])}"
         )
         print(
             f"  speedup: median={_display(row['median_speedup'])} "

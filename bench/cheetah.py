@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Compare KhSAT against Cheetah on S5 benchmark formulas.
 
-Cheetah flags and algorithm modes are described by versioned JSON manifests in
-``bench/cheetah_variants/``. Results record the formula family and syntax and a
-grouped summary is produced automatically (optionally written to CSV).
+Cheetah flags and algorithm modes are described by the versioned JSON manifest
+in ``bench/cheetah_variants/``.
 """
 
 import argparse
@@ -13,7 +12,6 @@ import json
 import os
 import re
 import shutil
-import statistics
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -23,6 +21,7 @@ from . import common
 
 MANIFEST_DIR = Path(__file__).with_name("cheetah_variants")
 DEFAULT_MANIFEST = MANIFEST_DIR / "v2.0.json"
+SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver_dcc.py"
 
 CSV_FIELDS = [
     "variant",
@@ -54,30 +53,6 @@ CSV_FIELDS = [
     "total_time_khsat",
     "total_time_cheetah",
     "speedup_khsat_vs_cheetah",
-]
-
-SUMMARY_FIELDS = [
-    "manifest",
-    "variant",
-    "algorithm",
-    "formula_family",
-    "syntax",
-    "runs",
-    "comparable",
-    "matches",
-    "mismatches",
-    "verified_models",
-    "khsat_sat",
-    "khsat_unsat",
-    "khsat_timeout",
-    "khsat_error",
-    "cheetah_sat",
-    "cheetah_unsat",
-    "cheetah_timeout",
-    "cheetah_error",
-    "median_total_time_khsat",
-    "median_total_time_cheetah",
-    "median_speedup",
 ]
 
 CHEETAH_PATTERNS = (
@@ -158,8 +133,8 @@ def load_manifest(path):
     return data
 
 
-def select_variants(manifest, requested=None, all_variants=False, extra_args=None):
-    """Resolve requested manifest variants, including merged extra flags."""
+def select_variants(manifest, requested=None, all_variants=False):
+    """Resolve requested manifest variants."""
     if all_variants:
         names = list(manifest["variants"])
     else:
@@ -180,7 +155,7 @@ def select_variants(manifest, requested=None, all_variants=False, extra_args=Non
             {
                 "name": name,
                 "algorithm": spec.get("algorithm", "solve"),
-                "args": [*spec.get("args", []), *(extra_args or [])],
+                "args": list(spec.get("args", [])),
                 "requires": list(spec.get("requires", [])),
             }
         )
@@ -462,9 +437,9 @@ def build_row(variant, formula_path, run_index, khsat, cheetah, timeout, metadat
 
 def run_task(task, args, manifest, env):
     variant, formula_path, run_index = task
-    syntax = common.formula_syntax(formula_path, args.syntax)
+    syntax = common.formula_syntax(formula_path)
     khsat = run_khsat(
-        args.solver_script, formula_path, syntax, args.encoding, args.timeout
+        SOLVER_SCRIPT, formula_path, syntax, args.encoding, args.timeout
     )
     cheetah = run_cheetah(
         args.cheetah_bin,
@@ -521,159 +496,15 @@ def output_has_expected_schema(output_path):
     return header == CSV_FIELDS
 
 
-def _as_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _median(values):
-    return round(statistics.median(values), 6) if values else -1.0
-
-
-def group_summary(rows):
-    """Aggregate comparison rows by manifest, variant, family, and syntax."""
-    groups = {}
-    for row in rows:
-        key = (
-            row.get("manifest", ""),
-            row.get("variant", ""),
-            row.get("algorithm", ""),
-            row.get("formula_family", ""),
-            row.get("syntax", ""),
-        )
-        group = groups.setdefault(
-            key,
-            {
-                "runs": 0,
-                "comparable": 0,
-                "matches": 0,
-                "mismatches": 0,
-                "verified_models": 0,
-                "khsat_sat": 0,
-                "khsat_unsat": 0,
-                "khsat_timeout": 0,
-                "khsat_error": 0,
-                "cheetah_sat": 0,
-                "cheetah_unsat": 0,
-                "cheetah_timeout": 0,
-                "cheetah_error": 0,
-                "khsat_times": [],
-                "cheetah_times": [],
-                "speedups": [],
-            },
-        )
-        group["runs"] += 1
-        match = str(row.get("match", "")).lower()
-        if match == "true":
-            group["comparable"] += 1
-            group["matches"] += 1
-        elif match == "false":
-            group["comparable"] += 1
-            group["mismatches"] += 1
-        if str(row.get("model_verified", "")).lower() == "true":
-            group["verified_models"] += 1
-
-        khsat_result = row.get("res_khsat", "")
-        if khsat_result == "SAT":
-            group["khsat_sat"] += 1
-        elif khsat_result == "UNSAT":
-            group["khsat_unsat"] += 1
-        elif khsat_result == "TO":
-            group["khsat_timeout"] += 1
-        else:
-            group["khsat_error"] += 1
-
-        cheetah_result = row.get("res_cheetah", "")
-        if cheetah_result == "SAT":
-            group["cheetah_sat"] += 1
-        elif cheetah_result == "UNSAT":
-            group["cheetah_unsat"] += 1
-        elif cheetah_result == "TO":
-            group["cheetah_timeout"] += 1
-        else:
-            group["cheetah_error"] += 1
-
-        khsat_time = _as_float(row.get("total_time_khsat"))
-        if khsat_time is not None and khsat_time >= 0:
-            group["khsat_times"].append(khsat_time)
-        cheetah_time = _as_float(row.get("total_time_cheetah"))
-        if cheetah_time is not None and cheetah_time >= 0:
-            group["cheetah_times"].append(cheetah_time)
-        speedup = _as_float(row.get("speedup_khsat_vs_cheetah"))
-        if speedup is not None and speedup >= 0:
-            group["speedups"].append(speedup)
-
-    summary = []
-    for key in sorted(groups):
-        manifest, variant, algorithm, family, syntax = key
-        group = groups[key]
-        summary.append(
-            {
-                "manifest": manifest,
-                "variant": variant,
-                "algorithm": algorithm,
-                "formula_family": family,
-                "syntax": syntax,
-                "runs": group["runs"],
-                "comparable": group["comparable"],
-                "matches": group["matches"],
-                "mismatches": group["mismatches"],
-                "verified_models": group["verified_models"],
-                "khsat_sat": group["khsat_sat"],
-                "khsat_unsat": group["khsat_unsat"],
-                "khsat_timeout": group["khsat_timeout"],
-                "khsat_error": group["khsat_error"],
-                "cheetah_sat": group["cheetah_sat"],
-                "cheetah_unsat": group["cheetah_unsat"],
-                "cheetah_timeout": group["cheetah_timeout"],
-                "cheetah_error": group["cheetah_error"],
-                "median_total_time_khsat": _median(group["khsat_times"]),
-                "median_total_time_cheetah": _median(group["cheetah_times"]),
-                "median_speedup": _median(group["speedups"]),
-            }
-        )
-    return summary
-
-
-def write_summary(path, summary):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=SUMMARY_FIELDS)
-        writer.writeheader()
-        writer.writerows(summary)
-
-
-def print_summary(summary):
-    if not summary:
-        return
-    print("Grouped results by variant, family, and syntax:")
-    print("\t".join(SUMMARY_FIELDS))
-    for row in summary:
-        print("\t".join(str(row[field]) for field in SUMMARY_FIELDS))
-
-
 def parse_arguments():
     root_dir = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--folder", type=Path)
+    parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument(
         "--cheetah-bin",
         type=Path,
+        required=True,
         help="Cheetah binary or the directory containing it",
-    )
-    parser.add_argument(
-        "--manifest",
-        type=Path,
-        default=DEFAULT_MANIFEST,
-        help="Versioned Cheetah variant manifest (default: v2.0.json)",
-    )
-    parser.add_argument(
-        "--list-variants",
-        action="store_true",
-        help="List manifest variants and exit",
     )
     parser.add_argument(
         "--variant",
@@ -685,16 +516,6 @@ def parse_arguments():
         "--all-variants",
         action="store_true",
         help="Run every variant declared in the manifest",
-    )
-    parser.add_argument(
-        "--solver-script", type=Path, default=root_dir / "s5_solver_dcc.py"
-    )
-    parser.add_argument(
-        "--cheetah-arg",
-        dest="cheetah_args",
-        action="append",
-        default=[],
-        help="Extra argument appended to every selected Cheetah variant",
     )
     parser.add_argument(
         "--ld-library-path",
@@ -716,9 +537,6 @@ def parse_arguments():
     parser.add_argument(
         "--encoding", choices=("direct", "constraints"), default="direct"
     )
-    parser.add_argument(
-        "--syntax", choices=("auto", "s5", "intohylo"), default="auto"
-    )
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--workers", type=int, default=1)
@@ -726,11 +544,6 @@ def parse_arguments():
         "--output",
         type=Path,
         default=root_dir / "results" / "raw" / "cheetah_vs_khsat.csv",
-    )
-    parser.add_argument(
-        "--summary-output",
-        type=Path,
-        help="Optional CSV path for grouped comparison summary",
     )
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
@@ -740,39 +553,17 @@ def parse_arguments():
         parser.error("--timeout must be positive")
     if args.workers < 1:
         parser.error("--workers must be at least 1")
-    if not args.list_variants:
-        if args.folder is None:
-            parser.error("--folder is required")
-        if args.cheetah_bin is None:
-            parser.error("--cheetah-bin is required")
     return args
 
 
 def main():
     args = parse_arguments()
     try:
-        manifest = load_manifest(args.manifest)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
-
-    if args.list_variants:
-        print(f"{manifest['id']} ({'variants'})")
-        for name, spec in manifest["variants"].items():
-            args_text = " ".join(spec.get("args", [])) or "(none)"
-            requires = ", ".join(spec.get("requires", [])) or "-"
-            print(
-                f"{name}\t{spec.get('algorithm', 'solve')}\t"
-                f"requires={requires}\targs={args_text}\t"
-                f"{spec.get('description', '')}"
-            )
-        return
-
-    try:
+        manifest = load_manifest(DEFAULT_MANIFEST)
         variants = select_variants(
             manifest,
             requested=args.variant,
             all_variants=args.all_variants,
-            extra_args=args.cheetah_args,
         )
         cheetah_bin = resolve_cheetah_binary(args.cheetah_bin, manifest)
         if not cheetah_bin.exists():
@@ -848,11 +639,6 @@ def main():
         f"Comparable: {comparable}, matches: {matches}, "
         f"mismatches: {mismatches}, verified SAT models: {verified}"
     )
-    summary = group_summary(load_output_rows(args.output))
-    print_summary(summary)
-    if args.summary_output:
-        write_summary(args.summary_output, summary)
-        print(f"Summary written to {args.summary_output}")
 
 
 if __name__ == "__main__":

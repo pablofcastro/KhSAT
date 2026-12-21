@@ -9,6 +9,8 @@ from pathlib import Path
 
 from . import analyze_phase
 
+PLOT_FORMATS = ("png", "svg")
+
 
 def _load_pyplot():
     import matplotlib
@@ -29,53 +31,31 @@ def _number(value):
     return number
 
 
-def _row_time(row, time_column):
-    for column in (time_column, "time", "total_time"):
-        if column and column in row:
+def _row_time(row):
+    for column in ("total_time", "time"):
+        if column in row:
             value = _number(row[column])
             if value is not None:
                 return value
     return None
 
 
-def _modal_key(row, modal_ratio_column):
-    if not modal_ratio_column:
-        return None
-    value = _number(row.get(modal_ratio_column))
-    if value is None:
-        return None
-    return round(value, 6)
-
-
-def split_modal_groups(rows, modal_ratio_column):
-    groups = defaultdict(list)
-    for row in rows:
-        groups[_modal_key(row, modal_ratio_column)].append(row)
-    return dict(sorted(groups.items(), key=lambda item: (item[0] is None, item[0])))
-
-
-def summarize_rows(
-    rows,
-    world_column="worlds",
-    ratio_column="ratio",
-    result_column="result",
-    time_column="total_time",
-):
+def summarize_rows(rows):
     buckets = defaultdict(
         lambda: {"sat": 0, "unsat": 0, "total": [], "z3": [], "translation": []}
     )
     for row in rows:
-        world = _number(row.get(world_column))
-        ratio = _number(row.get(ratio_column))
+        world = _number(row.get("worlds") or row.get("D_target"))
+        ratio = _number(row.get("ratio"))
         if world is None or ratio is None:
             continue
-        result = str(row.get(result_column, "")).strip().upper().rstrip(".")
+        result = str(row.get("result", "")).strip().upper().rstrip(".")
         bucket = buckets[(world, ratio)]
         if result == "SAT":
             bucket["sat"] += 1
         elif result == "UNSAT":
             bucket["unsat"] += 1
-        time_value = _row_time(row, time_column)
+        time_value = _row_time(row)
         if time_value is not None and time_value >= 0:
             bucket["total"].append(time_value)
         z3_value = _number(row.get("z3_time"))
@@ -301,28 +281,14 @@ def plot_heatmap(
     return _save_figure(plt, fig, output_base, formats)
 
 
-def plot_group(
-    rows,
-    output_dir,
-    formats,
-    time_column="total_time",
-    stem="phase",
-    world_column="worlds",
-    ratio_column="ratio",
-    result_column="result",
-):
+def plot_group(rows, output_dir, stem="phase"):
     plt = _load_pyplot()
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    summary = summarize_rows(
-        rows,
-        world_column=world_column,
-        ratio_column=ratio_column,
-        result_column=result_column,
-        time_column=time_column,
-    )
+    summary = summarize_rows(rows)
     if not summary:
         return []
+    formats = PLOT_FORMATS
     paths = []
     paths.extend(
         plot_phase_curves(
@@ -359,42 +325,11 @@ def plot_group(
     return paths
 
 
-def plot_all(
-    inputs,
-    output_dir,
-    formats=("png", "svg"),
-    time_column="total_time",
-    world_column="worlds",
-    ratio_column="ratio",
-    result_column="result",
-    modal_ratio_column="modal_ratio",
-):
+def plot_all(inputs, output_dir):
     rows = analyze_phase.load_rows(inputs)
     if not rows:
         raise ValueError("No benchmark rows found")
-    normalized_formats = tuple(
-        item.strip().lower().lstrip(".") for item in formats if item.strip()
-    )
-    groups = split_modal_groups(rows, modal_ratio_column)
-    output_dir = Path(output_dir)
-    all_paths = []
-    for modal_value, group_rows in groups.items():
-        stem = "phase"
-        if len(groups) > 1:
-            stem = f"phase_modal_{modal_value:.3f}" if modal_value is not None else "phase_modal_unknown"
-        all_paths.extend(
-            plot_group(
-                group_rows,
-                output_dir,
-                normalized_formats,
-                time_column=time_column,
-                stem=stem,
-                world_column=world_column,
-                ratio_column=ratio_column,
-                result_column=result_column,
-            )
-        )
-    return all_paths
+    return plot_group(rows, output_dir)
 
 
 def parse_arguments():
@@ -403,28 +338,13 @@ def parse_arguments():
     parser.add_argument(
         "--output-dir", type=Path, default=Path("results/figures/phase_transition")
     )
-    parser.add_argument("--formats", default="png,svg")
-    parser.add_argument("--time-column", default="total_time")
-    parser.add_argument("--world-column", default="worlds")
-    parser.add_argument("--ratio-column", default="ratio")
-    parser.add_argument("--result-column", default="result")
-    parser.add_argument("--modal-ratio-column", default="modal_ratio")
     return parser.parse_args()
 
 
 def main():
     args = parse_arguments()
     try:
-        paths = plot_all(
-            args.inputs,
-            args.output_dir,
-            formats=args.formats.split(","),
-            time_column=args.time_column,
-            world_column=args.world_column,
-            ratio_column=args.ratio_column,
-            result_column=args.result_column,
-            modal_ratio_column=args.modal_ratio_column,
-        )
+        paths = plot_all(args.inputs, args.output_dir)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     if not paths:

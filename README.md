@@ -83,19 +83,18 @@ Benchmark code lives in `bench/`; see `bench/README.md` for details.
 
 - `bench/generate.py`: reproducible generator for one exact S5 formula spec.
 - `bench/sweep.py`: range-based campaign generator with auto-scaled variables,
-  feasible modal/ratio resolution, grid or stratified-uniform sampling, and a
-  reproducible manifest.
+  fixed modal balance, and a reproducible manifest.
 - `bench/run.py`: runs KhSAT over a folder, merges campaign manifests, and records
   CSV metrics/verdicts while keeping formula worlds separate from solver worlds.
 - `bench/analyze_phase.py`: computes the phase-transition critical ratio per world
-  count (and optionally per modal ratio) with the linear regression
-  `ratio = a * worlds + b`, plus difficulty peaks.
+  count with the linear regression `ratio = a * worlds + b`, plus difficulty
+  peaks.
 - `bench/plot.py`: generates phase-transition and difficulty plots in PNG/SVG.
-- `bench/cheetah.py`: KhSAT-vs-Cheetah runner driven by versioned variant
-  manifests (`bench/cheetah_variants/v2.0.json`), with automatic family/syntax
-  grouping and optional Docker execution for the legacy Python 2.7 runtime.
+- `bench/cheetah.py`: KhSAT-vs-Cheetah runner driven by the versioned variant
+  manifest (`bench/cheetah_variants/v2.0.json`), with automatic family detection
+  and optional Docker execution for the legacy Python 2.7 runtime.
 - `bench/cheetah_report.py`: summarizes Cheetah comparison CSV files with verdict
-  agreement, KhSAT/Cheetah winners, timeouts/errors, and time distributions.
+  agreement, KhSAT/Cheetah winners, timeouts/errors, and median times.
 - `bench/translate.py`: S5-to-IntoHylo conversion with round-trip validation.
 
 Final CSVs are in `results/bell_curve/` and `results/cheetah/`. Large formula sets
@@ -113,8 +112,7 @@ Cheetah 2.0 uses a separate pinned Python 2.7 image in
 `docker/cheetah/Dockerfile`; see `docker/README.md` for host and container
 comparison commands.
 
-Summarize a comparison CSV, including KhSAT/Cheetah winners and time
-distributions:
+Summarize a comparison CSV, including KhSAT/Cheetah winners and median times:
 
 ```bash
 python3 -m bench.cheetah_report \
@@ -122,5 +120,6 @@ python3 -m bench.cheetah_report \
   --output-summary results/raw/cheetah_vs_khsat_summary.csv
 ```
 
-Use `--group-by family`, `--group-by syntax`, or `--group-by all` for a detailed
-breakdown. See `bench/README.md` for the full Cheetah comparison workflow.
+Use `--group-by family` for a breakdown by variant and formula family; the
+default groups by variant. See `bench/README.md` for the full Cheetah comparison
+workflow.

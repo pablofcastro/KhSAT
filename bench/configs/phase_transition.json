@@ -1,6 +1,5 @@
 {
   "campaign": "phase_transition",
-  "sampling": "grid",
   "seed": 20261221,
   "replicates": 5,
   "clause_size": 3,
@@ -10,8 +9,6 @@
     "max": 14.0,
     "step": 1.0
   },
-  "modal_ratio": 1.0,
-  "diamond_density": 1.0,
   "variables": {
     "mode": "auto",
     "min": 10

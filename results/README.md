@@ -10,5 +10,5 @@ Versioned files here are the final datasets used for the thesis analysis:
 
 Raw runs and old optimization snapshots are local and ignored by Git
 (`results/raw/`, `results/archive/`). Summaries can be generated with
-`python3 -m bench.analyze_phase results/bell_curve --world-column D_target`.
+`python3 -m bench.analyze_phase results/bell_curve`.
 New sweep campaigns are documented in `bench/README.md`.

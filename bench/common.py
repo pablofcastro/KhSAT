@@ -30,13 +30,6 @@ SOLVER_METRICS = {
 }
 
 
-def resolve_path(root_dir, path):
-    path = Path(path)
-    if path.is_absolute():
-        return path
-    return (Path(root_dir) / path).resolve()
-
-
 def list_formulas(folder, suffixes=(".s5", ".intohylo")):
     folder = Path(folder)
     return sorted(

@@ -124,11 +124,9 @@ class CheetahManifestTests(unittest.TestCase):
         manifest = cheetah.load_manifest(cheetah.DEFAULT_MANIFEST)
         default = cheetah.select_variants(manifest)
         self.assertEqual([variant["name"] for variant in default], ["default"])
-        selected = cheetah.select_variants(
-            manifest, all_variants=True, extra_args=["-no-result"]
-        )
+        selected = cheetah.select_variants(manifest, all_variants=True)
         self.assertEqual(len(selected), len(manifest["variants"]))
-        self.assertEqual(selected[0]["args"], ["-no-result"])
+        self.assertEqual(selected[0]["args"], [])
         model = cheetah.select_variants(manifest, ["model", "model"])
         self.assertEqual([variant["name"] for variant in model], ["model"])
         with self.assertRaises(ValueError):
@@ -157,44 +155,6 @@ class CheetahManifestTests(unittest.TestCase):
         self.assertIn(f"{formula.resolve()}:/formula:ro", docker_command)
         self.assertIn("khsat-cheetah:2.0", docker_command)
         self.assertEqual(docker_command[-2:], ["-model", "/formula"])
-
-    def test_group_summary_by_family_syntax_and_variant(self):
-        base = {
-            "manifest": "cheetah-2.0",
-            "variant": "default",
-            "algorithm": "solve",
-            "formula_family": "family-a",
-            "syntax": "intohylo",
-            "match": "True",
-            "model_verified": "True",
-            "res_khsat": "SAT",
-            "res_cheetah": "SAT",
-            "total_time_khsat": "0.2",
-            "total_time_cheetah": "0.4",
-            "speedup_khsat_vs_cheetah": "2.0",
-        }
-        rows = [
-            dict(base),
-            dict(base, match="False", res_cheetah="UNSAT", model_verified="False"),
-            dict(
-                base,
-                variant="model",
-                algorithm="solve+model",
-                formula_family="family-b",
-                syntax="s5",
-            ),
-        ]
-        summary = cheetah.group_summary(rows)
-        self.assertEqual(len(summary), 2)
-        first = summary[0]
-        self.assertEqual(first["formula_family"], "family-a")
-        self.assertEqual(first["runs"], 2)
-        self.assertEqual(first["comparable"], 2)
-        self.assertEqual(first["matches"], 1)
-        self.assertEqual(first["mismatches"], 1)
-        self.assertEqual(first["verified_models"], 1)
-        self.assertAlmostEqual(first["median_total_time_khsat"], 0.2)
-
 
 class CheetahReportTests(unittest.TestCase):
     def _row(
@@ -263,12 +223,11 @@ class CheetahReportTests(unittest.TestCase):
         self.assertEqual(row["cheetah_unsat"], 1)
         self.assertEqual(row["verified_models"], 4)
         self.assertAlmostEqual(row["median_total_time_khsat"], 0.3)
-        self.assertAlmostEqual(row["mean_total_time_khsat"], 0.3)
-        self.assertAlmostEqual(row["sum_total_time_khsat"], 1.2)
-        self.assertAlmostEqual(row["max_total_time_khsat"], 0.5)
         self.assertAlmostEqual(row["median_total_time_cheetah"], 0.35)
-        self.assertAlmostEqual(row["sum_total_time_cheetah"], 1.3)
         self.assertAlmostEqual(row["median_speedup"], 1.5)
+        self.assertNotIn("mean_total_time_khsat", row)
+        self.assertNotIn("sum_total_time_khsat", row)
+        self.assertNotIn("max_total_time_khsat", row)
 
     def test_summary_groups_by_variant(self):
         rows = [
@@ -328,40 +287,15 @@ class AnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(summaries[0]["critical_ratio"], 4.5)
         self.assertAlmostEqual(summaries[1]["critical_ratio"], 6.5)
 
-    def test_phase_analysis_groups_by_modal_ratio(self):
-        rows = []
-        for modal_ratio, sat_ratio in ((0.9, 5.0), (1.0, 4.0)):
-            for ratio, result in ((3.0, "UNSAT"), (sat_ratio, "SAT"), (6.0, "SAT")):
-                rows.append(
-                    {
-                        "worlds": "100",
-                        "ratio": str(ratio),
-                        "modal_ratio": str(modal_ratio),
-                        "result": result,
-                        "total_time": "0.1",
-                    }
-                )
-        summaries = analyze_phase.analyze_rows(
-            rows, modal_ratio_column="modal_ratio"
-        )
-        self.assertEqual(len(summaries), 2)
-        self.assertAlmostEqual(summaries[0]["modal_ratio"], 0.9)
-        self.assertAlmostEqual(summaries[0]["critical_ratio"], 4.0)
-        self.assertAlmostEqual(summaries[1]["critical_ratio"], 3.5)
-
-
 class SweepTests(unittest.TestCase):
     def _config(self, **overrides):
         config = {
             "campaign": "test-campaign",
-            "sampling": "grid",
             "seed": 7,
             "replicates": 1,
             "clause_size": 3,
             "worlds": [2, 10],
             "ratio": {"min": 2, "max": 3, "step": 1},
-            "modal_ratio": 1.0,
-            "diamond_density": 1.0,
             "variables": {"mode": "auto", "min": 2},
         }
         config.update(overrides)
@@ -379,7 +313,6 @@ class SweepTests(unittest.TestCase):
             with manifest_path.open(newline="", encoding="utf-8") as handle:
                 manifest = list(csv.DictReader(handle))
             self.assertEqual(len(manifest), 8)
-            self.assertTrue((Path(tmp) / "resolved_config.json").exists())
             for row in manifest:
                 path = Path(tmp) / row["instance"]
                 metadata = common.analyze_formula(path)
@@ -397,8 +330,8 @@ class SweepTests(unittest.TestCase):
         resolved = sweep.resolve_campaign(config)
         resolution = resolved["world_resolution"][10]
         self.assertEqual(resolution.variables, 4)
-        self.assertEqual(resolution.diamonds, (12,))
-        self.assertEqual(resolution.boxes, (12,))
+        self.assertEqual(resolution.diamonds, 12)
+        self.assertEqual(resolution.boxes, 12)
         rows = list(sweep._point_stream(resolved))
         self.assertEqual(rows[0]["diamonds"], 12)
         self.assertEqual(rows[0]["boxes"], 12)
@@ -430,32 +363,20 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(sweep._replicates_for_ratio(resolved, 100, center), 3)
         self.assertEqual(sweep._replicates_for_ratio(resolved, 100, 4.5), 1)
 
-    def test_uniform_sampling_is_reproducible_and_covers_worlds(self):
-        config = self._config(
-            sampling="uniform",
-            samples=5,
-            worlds=[100, 200, 300, 400, 500],
-            ratio=[2, 3],
-            variables={"mode": "auto", "min": 10},
-        )
-        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
-            rows_first = sweep.generate_campaign(sweep.resolve_campaign(config), Path(first))
-            rows_second = sweep.generate_campaign(sweep.resolve_campaign(config), Path(second))
-            self.assertEqual(rows_first, rows_second)
-            self.assertEqual({row["worlds"] for row in rows_first}, {100, 200, 300, 400, 500})
+    def test_campaign_configs_have_expected_sizes(self):
+        config_dir = Path(__file__).resolve().parents[1] / "bench" / "configs"
+        expected = {
+            "phase_transition.json": 325,
+            "phase_regression_predictive.json": 1770,
+        }
+        for filename, total in expected.items():
+            with self.subTest(filename=filename):
+                config = sweep.load_config(config_dir / filename)
+                summary = sweep.campaign_summary(sweep.resolve_campaign(config))
+                self.assertEqual(summary["total_formulas"], total)
 
-    def test_modal_ratio_axis_recomputes_boxes(self):
-        config = self._config(
-            worlds=[2],
-            ratio=[2],
-            modal_ratio=[0.5, 2.0],
-        )
-        rows = list(sweep._point_stream(sweep.resolve_campaign(config)))
-        self.assertEqual({row["diamonds"] for row in rows}, {2})
-        self.assertEqual({row["boxes"] for row in rows}, {1, 4})
-
-    def test_infeasible_diamond_density_is_rejected(self):
-        config = self._config(worlds=[10], diamond_density=10.0)
+    def test_infeasible_diamond_offset_is_rejected(self):
+        config = self._config(worlds=[2], diamond_offset=10)
         with self.assertRaises(ValueError):
             sweep.resolve_campaign(config)
 
@@ -520,7 +441,7 @@ class PlotTests(unittest.TestCase):
                                 }
                             )
             output_dir = Path(tmp) / "figures"
-            paths = plot.plot_all([csv_path], output_dir, formats=("png", "svg"))
+            paths = plot.plot_all([csv_path], output_dir)
             self.assertEqual(len(paths), 10)
             self.assertTrue(all(path.exists() for path in paths))
 

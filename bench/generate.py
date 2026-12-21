@@ -90,9 +90,7 @@ def generate_formula(spec, rng=None):
 def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variables", type=int, required=True)
-    ratio_group = parser.add_mutually_exclusive_group(required=True)
-    ratio_group.add_argument("--clauses", type=int)
-    ratio_group.add_argument("--ratio", type=float, help="clauses / variables")
+    parser.add_argument("--ratio", type=float, required=True, help="clauses / variables")
     parser.add_argument("--clause-size", type=int, default=3)
     parser.add_argument("--diamonds", type=int, required=True)
     parser.add_argument("--boxes", type=int, required=True)
@@ -106,9 +104,7 @@ def parse_arguments():
 
 def main():
     args = parse_arguments()
-    clauses = args.clauses
-    if clauses is None:
-        clauses = int(round(args.variables * args.ratio))
+    clauses = int(round(args.variables * args.ratio))
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     spec = FormulaSpec(

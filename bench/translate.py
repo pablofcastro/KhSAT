@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -13,15 +12,7 @@ sys.path.insert(0, str(ROOT_DIR))
 from khsat.s5 import ast, parser
 
 
-def validate_relation(value):
-    if not re.fullmatch(r"r\d+", value):
-        raise argparse.ArgumentTypeError(
-            "relation must be an IntoHylo label such as r1"
-        )
-    return value
-
-
-def _to_intohylo(node, variables, relation):
+def _to_intohylo(node, variables):
     if isinstance(node, ast.Var):
         if node.name not in variables:
             variables[node.name] = f"p{len(variables) + 1}"
@@ -31,18 +22,18 @@ def _to_intohylo(node, variables, relation):
     if isinstance(node, ast.Bot):
         return "false"
     if isinstance(node, ast.Not):
-        return f"~{_to_intohylo(node.operand, variables, relation)}"
+        return f"~{_to_intohylo(node.operand, variables)}"
     if isinstance(node, ast.Box):
-        return f"[{relation}] {_to_intohylo(node.operand, variables, relation)}"
+        return f"[r1] {_to_intohylo(node.operand, variables)}"
     if isinstance(node, ast.Diamond):
-        return f"<{relation}> {_to_intohylo(node.operand, variables, relation)}"
+        return f"<r1> {_to_intohylo(node.operand, variables)}"
     if isinstance(node, ast.And):
-        left = _to_intohylo(node.left, variables, relation)
-        right = _to_intohylo(node.right, variables, relation)
+        left = _to_intohylo(node.left, variables)
+        right = _to_intohylo(node.right, variables)
         return f"({left} & {right})"
     if isinstance(node, ast.Or):
-        left = _to_intohylo(node.left, variables, relation)
-        right = _to_intohylo(node.right, variables, relation)
+        left = _to_intohylo(node.left, variables)
+        right = _to_intohylo(node.right, variables)
         return f"({left} | {right})"
     raise TypeError(f"Unsupported formula node: {type(node).__name__}")
 
@@ -67,14 +58,11 @@ def _ast_signature(node, variable_names=None):
     raise TypeError(f"Unsupported formula node: {type(node).__name__}")
 
 
-def translate_formula(text, relation="r1"):
+def translate_formula(text):
     """Translate to IntoHylo and verify the generated AST matches the input."""
-    if not re.fullmatch(r"r\d+", relation):
-        raise ValueError("relation must be an IntoHylo label such as r1")
-
     formula_ast = parser.parse(text)
     variables = {}
-    translated = _to_intohylo(formula_ast, variables, relation)
+    translated = _to_intohylo(formula_ast, variables)
     result = f"begin {translated} end\n"
 
     original_names = {into_name: source_name for source_name, into_name in variables.items()}
@@ -99,12 +87,6 @@ def main():
     )
     parser.add_argument("input", type=Path, help="file containing an S5 formula")
     parser.add_argument("output", type=Path, help="destination IntoHylo file")
-    parser.add_argument(
-        "--relation",
-        type=validate_relation,
-        default="r1",
-        help="IntoHylo relation label for modal operators (default: r1)",
-    )
     args = parser.parse_args()
 
     try:
@@ -113,7 +95,7 @@ def main():
         parser.error(f"cannot read input file {args.input}: {exc}")
 
     try:
-        result = translate_formula(source, args.relation)
+        result = translate_formula(source)
     except UnexpectedInput as exc:
         parser.error(f"invalid S5 formula in {args.input}:\n{exc}")
     except ValueError as exc:

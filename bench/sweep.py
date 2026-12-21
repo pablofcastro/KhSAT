@@ -35,25 +35,22 @@ SCHEMA_VERSION = 1
 @dataclass(frozen=True)
 class ResolvedAxis:
     values: tuple
-    is_grid: bool = True
 
 
 @dataclass(frozen=True)
 class WorldResolution:
     worlds: int
     variables: int
-    modal_min_clauses: int
-    diamonds: tuple
-    boxes: tuple
-    min_clauses: tuple
+    diamonds: int
+    boxes: int
+    min_clauses: int
 
     def as_dict(self):
         return {
             "variables": self.variables,
-            "modal_min_clauses": self.modal_min_clauses,
-            "diamonds": list(self.diamonds),
-            "boxes": list(self.boxes),
-            "min_clauses": list(self.min_clauses),
+            "min_clauses": self.min_clauses,
+            "diamonds": self.diamonds,
+            "boxes": self.boxes,
         }
 
 
@@ -65,7 +62,7 @@ def _unique(values):
     return result
 
 
-def _parse_axis(raw, name, converter, kind="list"):
+def _parse_axis(raw, name, converter):
     if raw is None:
         raise ValueError(f"Missing required axis: {name}")
     if isinstance(raw, (int, float)):
@@ -108,21 +105,30 @@ def _parse_axis(raw, name, converter, kind="list"):
 
 
 def _to_int(value):
-    number = float(value)
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Expected an integer value, got {value!r}") from exc
     if not number.is_integer():
         raise ValueError(f"Expected an integer value, got {value!r}")
     return int(number)
 
 
 def _to_positive_float(value):
-    number = float(value)
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Expected a positive number, got {value!r}") from exc
     if not math.isfinite(number) or number <= 0:
         raise ValueError(f"Expected a positive number, got {value!r}")
     return number
 
 
 def _to_finite_float(value):
-    number = float(value)
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Expected a finite number, got {value!r}") from exc
     if not math.isfinite(number):
         raise ValueError(f"Expected a finite number, got {value!r}")
     return number
@@ -136,14 +142,6 @@ def _to_worlds(value):
 
 
 def _to_ratio(value):
-    return _to_positive_float(value)
-
-
-def _to_modal_ratio(value):
-    return _to_positive_float(value)
-
-
-def _to_density(value):
     return _to_positive_float(value)
 
 
@@ -212,33 +210,18 @@ def resolve_axes(config):
         "ratio_by_world": ratio_by_world,
         "ratio_center_by_world": centers_by_world,
         "ratio_mode": ratio_mode,
-        "modal_ratio": _axis(
-            config.get("modal_ratio", 1.0), "modal_ratio", _to_modal_ratio
-        ),
-        "diamond_density": _axis(
-            config.get("diamond_density", 1.0), "diamond_density", _to_density
-        ),
     }
 
 
-def modal_spec(
-    worlds, modal_ratio, diamond_density, clause_size, diamond_offset=0
-):
+def modal_spec(worlds, clause_size, diamond_offset=0):
     required = worlds - 1
-    diamonds = max(
-        required, _round_half_up(diamond_density * worlds) + diamond_offset
-    )
-    if required <= 0:
-        if diamonds:
-            raise ValueError("Formulas with one world cannot have diamonds")
-        boxes = 0
-    else:
-        if diamonds > required * clause_size:
-            raise ValueError(
-                f"diamonds={diamonds} do not fit in {required} world clauses "
-                f"with clause_size={clause_size}"
-            )
-        boxes = max(1, _round_half_up(diamonds / modal_ratio))
+    diamonds = worlds + diamond_offset
+    if diamonds > required * clause_size:
+        raise ValueError(
+            f"diamonds={diamonds} do not fit in {required} world clauses "
+            f"with clause_size={clause_size}"
+        )
+    boxes = diamonds
     min_clauses = max(required, math.ceil((diamonds + boxes) / clause_size))
     return diamonds, boxes, min_clauses
 
@@ -297,79 +280,34 @@ def resolve_campaign(config):
             raise ValueError("near_window must be non-negative")
 
     world_resolution = {}
-    modal_by_world = {}
     for worlds in axes["worlds"].values:
-        modal_rows = []
-        for modal_ratio in axes["modal_ratio"].values:
-            for density in axes["diamond_density"].values:
-                diamonds, boxes, min_clauses = modal_spec(
-                    worlds,
-                    modal_ratio,
-                    density,
-                    clause_size,
-                    diamond_offset=diamond_offset,
-                )
-                modal_rows.append(
-                    {
-                        "modal_ratio": modal_ratio,
-                        "diamond_density": density,
-                        "diamonds": diamonds,
-                        "boxes": boxes,
-                        "min_clauses": min_clauses,
-                    }
-                )
-        modal_rows = sorted(
-            modal_rows,
-            key=lambda row: (row["modal_ratio"], row["diamond_density"]),
+        diamonds, boxes, min_clauses = modal_spec(
+            worlds,
+            clause_size,
+            diamond_offset=diamond_offset,
         )
-        modal_min_clauses = max(row["min_clauses"] for row in modal_rows)
         if fixed_variables is None:
             variables = max(
                 min_variables,
-                int(math.ceil(modal_min_clauses / ratio_min)),
+                int(math.ceil(min_clauses / ratio_min)),
             )
         else:
             variables = fixed_variables
             for ratio in axes["ratio_by_world"][worlds]:
                 requested_clauses = _round_half_up(variables * ratio)
-                if requested_clauses < modal_min_clauses:
+                if requested_clauses < min_clauses:
                     raise ValueError(
                         f"ratio={ratio} is infeasible for worlds={worlds} "
                         f"with fixed variables={variables}; minimum ratio is "
-                        f"{modal_min_clauses / variables:.3f}"
+                        f"{min_clauses / variables:.3f}"
                     )
         world_resolution[worlds] = WorldResolution(
             worlds=worlds,
             variables=variables,
-            modal_min_clauses=modal_min_clauses,
-            diamonds=tuple(sorted({row["diamonds"] for row in modal_rows})),
-            boxes=tuple(sorted({row["boxes"] for row in modal_rows})),
-            min_clauses=tuple(sorted({row["min_clauses"] for row in modal_rows})),
+            diamonds=diamonds,
+            boxes=boxes,
+            min_clauses=min_clauses,
         )
-        modal_by_world[worlds] = modal_rows
-
-    sampling = config.get("sampling", "grid")
-    if sampling not in ("grid", "uniform"):
-        raise ValueError("sampling must be 'grid' or 'uniform'")
-    if sampling == "uniform" and axes["ratio_mode"] == "predictive":
-        raise ValueError(
-            "uniform sampling is not supported with predictive ratio mode"
-        )
-    samples = None
-    if sampling == "uniform":
-        samples = _to_int(config.get("samples"))
-        if samples < 1:
-            raise ValueError("samples must be positive for uniform sampling")
-        grid_points = sum(
-            len(axes["ratio_by_world"][worlds])
-            * len(modal_by_world[worlds])
-            for worlds in axes["worlds"].values
-        )
-        if samples > grid_points:
-            raise ValueError(
-                f"samples={samples} exceeds the number of feasible grid points "
-                f"({grid_points}); increase replicates or reduce step"
-            )
 
     seed = _to_int(config.get("seed", 0))
     if seed < 0:
@@ -383,8 +321,6 @@ def resolve_campaign(config):
     return {
         "schema_version": SCHEMA_VERSION,
         "campaign": campaign,
-        "sampling": sampling,
-        "samples": samples,
         "seed": seed,
         "replicates": replicates,
         "near_replicates": near_replicates,
@@ -394,23 +330,7 @@ def resolve_campaign(config):
         "variables": variables_summary,
         "axes": axes,
         "world_resolution": world_resolution,
-        "modal_by_world": modal_by_world,
     }
-
-
-def _stratified_indices(size, count, rng):
-    if count <= size:
-        result = []
-        for index in range(count):
-            start = index * size // count
-            end = (index + 1) * size // count
-            result.append(rng.randrange(start, end))
-        rng.shuffle(result)
-        return result
-    result = list(range(size)) * (count // size)
-    result.extend(rng.sample(range(size), count % size))
-    rng.shuffle(result)
-    return result
 
 
 def _replicates_for_ratio(resolved, worlds, ratio):
@@ -426,88 +346,34 @@ def _replicates_for_ratio(resolved, worlds, ratio):
 def _point_stream(resolved):
     axes = resolved["axes"]
     seed_rng = random.Random(resolved["seed"])
-    if resolved["sampling"] == "grid":
-        for worlds in axes["worlds"].values:
-            for ratio in axes["ratio_by_world"][worlds]:
-                for modal_ratio in axes["modal_ratio"].values:
-                    for density in axes["diamond_density"].values:
-                        modal = next(
-                            row
-                            for row in resolved["modal_by_world"][worlds]
-                            if row["modal_ratio"] == modal_ratio
-                            and row["diamond_density"] == density
-                        )
-                        replicate_count = _replicates_for_ratio(
-                            resolved, worlds, ratio
-                        )
-                        for replicate in range(1, replicate_count + 1):
-                            yield {
-                                "worlds": worlds,
-                                "ratio": ratio,
-                                "diamonds": modal["diamonds"],
-                                "boxes": modal["boxes"],
-                                "min_clauses": modal["min_clauses"],
-                                "diamond_density": density,
-                                "modal_ratio": modal_ratio,
-                                "replicate": replicate,
-                                "seed": seed_rng.randrange(0, 2**32),
-                            }
-        return
-
-    count = resolved["samples"]
-    rng = random.Random(resolved["seed"])
-    axes_values = [
-        list(axes["worlds"].values),
-        list(axes["ratio"].values),
-        list(axes["modal_ratio"].values),
-        list(axes["diamond_density"].values),
-    ]
-    index_streams = [_stratified_indices(len(values), count, rng) for values in axes_values]
-    for point_index in range(count):
-        worlds, ratio, modal_ratio, density = [
-            values[index_streams[axis_index][point_index]]
-            for axis_index, values in enumerate(axes_values)
-        ]
-        modal = next(
-            row
-            for row in resolved["modal_by_world"][worlds]
-            if row["modal_ratio"] == modal_ratio
-            and row["diamond_density"] == density
-        )
-        for replicate in range(1, resolved["replicates"] + 1):
-            yield {
-                "worlds": worlds,
-                "ratio": ratio,
-                "diamonds": modal["diamonds"],
-                "boxes": modal["boxes"],
-                "min_clauses": modal["min_clauses"],
-                "diamond_density": density,
-                "modal_ratio": modal_ratio,
-                "replicate": replicate,
-                "seed": seed_rng.randrange(0, 2**32),
-            }
+    for worlds in axes["worlds"].values:
+        resolution = resolved["world_resolution"][worlds]
+        for ratio in axes["ratio_by_world"][worlds]:
+            replicate_count = _replicates_for_ratio(resolved, worlds, ratio)
+            for replicate in range(1, replicate_count + 1):
+                yield {
+                    "worlds": worlds,
+                    "ratio": ratio,
+                    "diamonds": resolution.diamonds,
+                    "boxes": resolution.boxes,
+                    "min_clauses": resolution.min_clauses,
+                    "replicate": replicate,
+                    "seed": seed_rng.randrange(0, 2**32),
+                }
 
 
 def _count_points(resolved):
-    if resolved["sampling"] == "grid":
-        points = 0
-        for worlds in resolved["axes"]["worlds"].values:
-            modal_count = len(resolved["modal_by_world"][worlds])
-            for ratio in resolved["axes"]["ratio_by_world"][worlds]:
-                points += (
-                    modal_count
-                    * _replicates_for_ratio(resolved, worlds, ratio)
-                )
-        return points
-    return resolved["samples"] * resolved["replicates"]
+    points = 0
+    for worlds in resolved["axes"]["worlds"].values:
+        for ratio in resolved["axes"]["ratio_by_world"][worlds]:
+            points += _replicates_for_ratio(resolved, worlds, ratio)
+    return points
 
 
 def campaign_summary(resolved):
     axes = resolved["axes"]
     return {
         "campaign": resolved["campaign"],
-        "sampling": resolved["sampling"],
-        "samples": resolved["samples"],
         "seed": resolved["seed"],
         "replicates": resolved["replicates"],
         "near_replicates": resolved["near_replicates"],
@@ -527,8 +393,6 @@ def campaign_summary(resolved):
                 str(worlds): list(values)
                 for worlds, values in axes["ratio_by_world"].items()
             },
-            "modal_ratio": list(axes["modal_ratio"].values),
-            "diamond_density": list(axes["diamond_density"].values),
         },
         "total_formulas": _count_points(resolved),
         "world_resolution": {
@@ -547,21 +411,13 @@ def print_summary(summary):
         )
     print(
         f"Campaign {summary['campaign']}: {summary['total_formulas']} formulas "
-        f"({summary['sampling']}, {replicate_text})"
+        f"({replicate_text})"
     )
     print("Worlds:", ", ".join(str(value) for value in summary["axes"]["worlds"]))
     if summary["axes"]["ratio_mode"] == "predictive":
         print("Ratios: predictive per-world windows")
     else:
         print("Ratios:", ", ".join(str(value) for value in summary["axes"]["ratio"]))
-    print(
-        "Modal ratios (D/B):",
-        ", ".join(str(value) for value in summary["axes"]["modal_ratio"]),
-    )
-    print(
-        "Diamond densities (D/W):",
-        ", ".join(str(value) for value in summary["axes"]["diamond_density"]),
-    )
     print(
         f"{'worlds':>8} {'n':>8} {'m_min':>8} {'D':>8} {'B':>8} "
         f"{'ratio_min':>10} {'ratio_max':>10}"
@@ -570,8 +426,8 @@ def print_summary(summary):
         ratios = summary["axes"]["ratio_by_world"][str(worlds)]
         print(
             f"{int(worlds):>8} {item['variables']:>8} "
-            f"{item['modal_min_clauses']:>8} "
-            f"{min(item['diamonds']):>8} {min(item['boxes']):>8} "
+            f"{item['min_clauses']:>8} "
+            f"{item['diamonds']:>8} {item['boxes']:>8} "
             f"{min(ratios):>10.3f} {max(ratios):>10.3f}"
         )
 
@@ -579,7 +435,6 @@ def print_summary(summary):
 def generate_campaign(resolved, output_dir, overwrite=False):
     output_dir = Path(output_dir)
     manifest_path = output_dir / "manifest.csv"
-    config_path = output_dir / "resolved_config.json"
     if output_dir.exists() and any(output_dir.iterdir()):
         if not overwrite:
             raise ValueError(
@@ -637,11 +492,6 @@ def generate_campaign(resolved, output_dir, overwrite=False):
         writer = csv.DictWriter(handle, fieldnames=MANIFEST_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-
-    config_path.write_text(
-        json.dumps(campaign_summary(resolved), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
     return rows
 
 

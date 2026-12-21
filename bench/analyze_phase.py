@@ -44,13 +44,8 @@ def linear_regression(xs, ys):
     return slope, intercept, r_squared
 
 
-def _row_time(row, time_column):
-    columns = []
-    if time_column:
-        columns.append(time_column)
-    if "time" not in columns:
-        columns.append("time")
-    for column in columns:
+def _row_time(row):
+    for column in ("total_time", "time"):
         if column not in row:
             continue
         try:
@@ -60,40 +55,22 @@ def _row_time(row, time_column):
     return None
 
 
-def analyze_rows(
-    rows,
-    world_column="worlds",
-    ratio_column="ratio",
-    result_column="result",
-    time_column="total_time",
-    modal_ratio_column=None,
-):
+def analyze_rows(rows):
     grouped = defaultdict(list)
     for row in rows:
+        world_value = row.get("worlds") or row.get("D_target")
         try:
-            world = float(row[world_column])
-            ratio = float(row[ratio_column])
+            world = float(world_value)
+            ratio = float(row["ratio"])
         except (KeyError, TypeError, ValueError):
             continue
-        result = str(row.get(result_column, "")).strip().upper().rstrip(".")
+        result = str(row.get("result", "")).strip().upper().rstrip(".")
         if result not in ("SAT", "UNSAT"):
             continue
-        key = world
-        if modal_ratio_column:
-            try:
-                key = (world, float(row[modal_ratio_column]))
-            except (KeyError, TypeError, ValueError):
-                continue
-        time_value = _row_time(row, time_column)
-        grouped[key].append((ratio, result, time_value))
+        grouped[world].append((ratio, result, _row_time(row)))
 
     summaries = []
-    for key, entries in sorted(grouped.items()):
-        if modal_ratio_column:
-            world, modal_ratio = key
-        else:
-            world = key
-            modal_ratio = None
+    for world, entries in sorted(grouped.items()):
         by_ratio = defaultdict(list)
         for ratio, result, time_value in entries:
             by_ratio[ratio].append((result, time_value))
@@ -117,18 +94,17 @@ def analyze_rows(
             peak_ratio = max(medians, key=medians.get)
             peak_time = medians[peak_ratio]
 
-        summary = {
-            "worlds": world,
-            "observations": len(entries),
-            "sat": sum(result == "SAT" for _, result, _ in entries),
-            "unsat": sum(result == "UNSAT" for _, result, _ in entries),
-            "critical_ratio": interpolate_threshold(phase_points),
-            "peak_ratio": peak_ratio,
-            "peak_time": peak_time,
-        }
-        if modal_ratio_column:
-            summary["modal_ratio"] = modal_ratio
-        summaries.append(summary)
+        summaries.append(
+            {
+                "worlds": world,
+                "observations": len(entries),
+                "sat": sum(result == "SAT" for _, result, _ in entries),
+                "unsat": sum(result == "UNSAT" for _, result, _ in entries),
+                "critical_ratio": interpolate_threshold(phase_points),
+                "peak_ratio": peak_ratio,
+                "peak_time": peak_time,
+            }
+        )
     return summaries
 
 
@@ -146,14 +122,6 @@ def load_rows(paths):
 def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="+", type=Path, help="CSV files or folders")
-    parser.add_argument("--world-column", default="worlds")
-    parser.add_argument("--ratio-column", default="ratio")
-    parser.add_argument("--result-column", default="result")
-    parser.add_argument("--time-column", default="total_time")
-    parser.add_argument(
-        "--modal-ratio-column",
-        help="Optional column used to analyze each modal ratio separately",
-    )
     parser.add_argument("--output-summary", type=Path)
     return parser.parse_args()
 
@@ -161,33 +129,20 @@ def parse_arguments():
 def main():
     args = parse_arguments()
     rows = load_rows(args.inputs)
-    summaries = analyze_rows(
-        rows,
-        world_column=args.world_column,
-        ratio_column=args.ratio_column,
-        result_column=args.result_column,
-        time_column=args.time_column,
-        modal_ratio_column=args.modal_ratio_column,
-    )
+    summaries = analyze_rows(rows)
     if not summaries:
         raise SystemExit("No SAT/UNSAT rows found in the selected CSV files")
 
-    modal_header = f" {'modal_ratio':>12}" if args.modal_ratio_column else ""
     print(
-        f"{'worlds':>10}{modal_header} {'obs':>6} {'critical_ratio':>15} "
+        f"{'worlds':>10} {'obs':>6} {'critical_ratio':>15} "
         f"{'peak_ratio':>12} {'peak_time':>12}"
     )
     for summary in summaries:
         critical = summary["critical_ratio"]
         peak_ratio = summary["peak_ratio"]
         peak_time = summary["peak_time"]
-        modal_value = (
-            f" {summary['modal_ratio']:>12.3f}"
-            if args.modal_ratio_column
-            else ""
-        )
         print(
-            f"{summary['worlds']:>10.0f}{modal_value} {summary['observations']:>6} "
+            f"{summary['worlds']:>10.0f} {summary['observations']:>6} "
             f"{(f'{critical:.4f}' if critical is not None else '-'):>15} "
             f"{(f'{peak_ratio:.4f}' if peak_ratio is not None else '-'):>12} "
             f"{(f'{peak_time:.6f}' if peak_time is not None else '-'):>12}"
