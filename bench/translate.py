@@ -7,11 +7,10 @@ from pathlib import Path
 
 from lark.exceptions import UnexpectedInput
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
+ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-import S5.AST_S5 as ast
-import S5.parser_s5 as s5parser
+from khsat.s5 import ast, parser
 
 
 def validate_relation(value):
@@ -73,14 +72,14 @@ def translate_formula(text, relation="r1"):
     if not re.fullmatch(r"r\d+", relation):
         raise ValueError("relation must be an IntoHylo label such as r1")
 
-    formula_ast = s5parser.parse(text)
+    formula_ast = parser.parse(text)
     variables = {}
     translated = _to_intohylo(formula_ast, variables, relation)
     result = f"begin {translated} end\n"
 
     original_names = {into_name: source_name for source_name, into_name in variables.items()}
     try:
-        translated_ast = s5parser.parse(result, intohylo=True)
+        translated_ast = parser.parse(result, intohylo=True)
     except UnexpectedInput as exc:
         raise ValueError(
             "round-trip validation failed: generated formula is not valid IntoHylo"

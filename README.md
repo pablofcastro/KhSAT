@@ -1,150 +1,126 @@
-# Project Name
+# KhSAT: S5 SAT solver with DCC and IWB
 
-A SAT solver for the logics S5 and the Knowing-How logic KH.
+KhSAT decides satisfiability for modal logic S5 using a SAT-based translation with
+Diamond Conflict Coloring (DCC) and Incremental World Bound (IWB). The implementation
+follows the SAT-based S5 approach of Caridroit, Lagniez, Le Berre, de Lima, and
+Montmirail (AAAI 2017).
 
-The algorithm for S5 is based on the paper:
+## Requirements
 
-*Thomas Caridroit, Jean-Marie Lagniez, Daniel Le Berre, Tiago de Lima, Valentin Montmirail.  A SAT Based Approach for Solving the Modal Logic S5-Satisfiability Problem Thirty-First AAAI Conference on Artificial Intelligence, Feb 2017, San Francisco, United States*
+- Python 3.10+ (tested with Python 3.15)
+- `lark` and `z3-solver` (versions pinned in `pyproject.toml`)
 
-The Knowing-how logic is the one presented at:
-
-*Y. Wang. A logic of knowing how. In 5th International Workshop on Logic, Rationality, and Interaction (LORI 2015), volume 9394 of Lecture Notes in Computer Science, pages 392–405. Springer, 2015.*
-
-# Requirements
-
-- Python **>3.0**
-- Lark library for python
-- z3 library for python
-
-Install them with :
-```
-pip install lark 
-```
-and
-```
-pip install z3-solver
+```bash
+pip install .
 ```
 
-Note: In some system you have to use the command `python3` and `pip3` instead of `python` and `pip`.
+## Formula syntax
 
-## Ubuntu
-In UBUNTU and other Linux distributions you can also install them using apt-get, for instance:
+### Default S5 syntax
 
-```
-sudo apt install python3-lark
-```
-For installing Lark, and:
-```
-sudo apt install python3-z3
-```
-for installing Z3.
+- `E` diamond, `A` box.
+- `~` negation, `&` conjunction, `|` disjunction.
+- `true` and `false` constants; parentheses for grouping.
+- `|` binds tighter than `&`, so `x | y & z` means `(x | y) & z`.
+- Variables start with a lowercase letter or `_`.
 
-# Usage
-
-## SAT for S5
-
-First you have to go to the main folder. For example, if the main folder is `KhSAT`:
-```
-cd KhSAT
-```
-Now, from the command line you can execute:
-
-```
-python s5_solver.py
+```text
+E x
+A (x | ~y)
+E E x
 ```
 
-and you will see all the options for the SAT solver. A simple example:
+### IntoHylo syntax (`--intohylo`)
 
-```
-python s5_solver.py -i "E E x"
-```
+Formulas are enclosed by `begin` and `end`. `<r1>` is diamond, `[r1]` is box;
+`->` and `<->` are supported. Variables are `p1`, `p2`, ... and relations `r1`, `r2`, ...
 
-This will check whether the S5 formula "E(E(X))" is SAT.
-
-THh S5 SAT solver also accepts files as inputs with the option -f. For example:
-
-```
-python s5_solver.py -f Examples/formula1.s5
+```text
+begin <r1> p1 end
+begin [r1] (p1 | ~p2) end
+begin p1 -> <r1> p2 end
 ```
 
-## SAT for Kh
+## Usage
 
-The command line:
-```
-python kh_solver.py
-```
-executes the solver for Kh formulas, it takes a plain Kh formulas without nested modalities of the style:
-```
-Kh(p,q);Kh(s,t);~Kh(p,t)
-```
-and checks whether the given collection of knowing hows is sat or not.
+```bash
+# Direct encoding (default)
+python3 s5_solver_dcc.py -i "E E x"
 
-The command takes a formula from the command line (with the -i option) or from a file. For example:
-```
-python kh_solver -i 'Kh(p,q);Kh(s,t);~Kh(p,t)'
-```
-checks the satisfiability of the given formula.
+# Constraint encoding (fresh auxiliary variable per modal subformula)
+python3 s5_solver_dcc.py --encoding constraints -i "E E x"
 
-For checking the satisfiability of a formula in a file you have to use the option -f. For example:
-
-```
-python kh_solver -i Examples/formula1.kh
+# Files and IntoHylo
+python3 s5_solver_dcc.py -f Examples/formula1.s5
+python3 s5_solver_dcc.py --intohylo -f Examples/formula1.intohylo
 ```
 
-The option -v activates the verbose mode, the tool will display useful information about the result obtained (SAT or UNSAT).
+Options: `-i/--inline`, `-f/--file`, `-v/--verbose`, `--intohylo`,
+`--encoding {direct,constraints}`.
 
-# Syntax
+The solver prints one line per stage (`Parse`, `NNF/Simplify`, `DCC`,
+`SAT translation`, `Z3 setup`, `Z3 solving`, `Model verification`) with stage times.
+For SAT answers, the model is independently checked by the S5 Kripke model checker.
 
-The syntax for a S5 formula is:
+The legacy solver without DCC/IWB remains in `s5_solver.py` for algorithm comparison.
 
-- "&" : Boolean and
-- "|" : Boolean or
-- "~" : Boolean not
-- "A" : box modality
-- "E" : diamond modality
- 
-for Knowing-how formulas you have the knowing how modality, without nested modalities, i.e.:
-```
-Kh(A,B)
-```
-where `A` and `B` are Boolean formulas without modalities. 
+## Tests
 
-# Benchmark
+The standard-library `unittest` suite covers the parser, model checker, solver
+pipeline in both encodings, S5 axioms, DCC cliques, a semantic oracle on small
+formulas, deterministic fuzzing, generator/analysis helpers, and output parsers:
 
-A benchmark is provided with the tool in the folder `Benchmark` as well as several scripts for  running the benchmark.
-
-The benchmark consists of 500 randomly generated formulas as follows. For each 1 ≤ k ≤ 50, we generated 10 formulas with p positive occurrences of the Kh modality and q occurrences of ~Kh, where p is chosen uniformly at random from the interval [0, k]. Similarly, q is chosen uniformly at random from the interval [0, k−p]. 
-
-The folder `Benchmark/scripts` contains scripts for generating and running the benchmark.
-
-Typically you don't need to generate the benchamrk again. In the case you want to do it, the script `Benchmark/scripts/main.py` can be used for generating the benchmark. 
-
-**If you generate again the benchmark the generated files will differ from the ones in the repository since they are ramdomly generated**
-
-## Running the Benchmark
-
-For running the batch you can use the script `Benchmark/scripts/run_benchmark.py` (from the main folder), you can run the benchmark by batches with the option --batch. For instance:
-
-```
-cd Benchmark/scripts/
-python run_benchmark --batch 1
-```
-runs the first batch of the examples consisting of formulas with k <= 10, as explained above. Similarly, you can run the script with 1,2,3,4,5.
-The results of the benchmark are saved in files .csv in files corresponding to the argument, for instance, in the example above you will get a 
-file output-batch1.csv
-
-## Generating the graphic
-
-If you want to generate a plot from the results wout can use the script `generate_plot.py`.
-
-```
-cd Benchmark/scripts/
-python generate_plot.py
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
-this generates the plot. 
+No external test runner is required. SAT models are always verified; timing values
+are not asserted in tests.
 
-# License
+## Benchmarks and experiments
 
-SATKh is distributed under GPL V3.0 License.
+Benchmark code lives in `bench/`; see `bench/README.md` for details.
 
+- `bench/generate.py`: reproducible generator for one exact S5 formula spec.
+- `bench/sweep.py`: range-based campaign generator with auto-scaled variables,
+  feasible modal/ratio resolution, grid or stratified-uniform sampling, and a
+  reproducible manifest.
+- `bench/run.py`: runs KhSAT over a folder, merges campaign manifests, and records
+  CSV metrics/verdicts while keeping formula worlds separate from solver worlds.
+- `bench/analyze_phase.py`: computes the phase-transition critical ratio per world
+  count (and optionally per modal ratio) with the linear regression
+  `ratio = a * worlds + b`, plus difficulty peaks.
+- `bench/plot.py`: generates phase-transition and difficulty plots in PNG/SVG.
+- `bench/cheetah.py`: KhSAT-vs-Cheetah runner driven by versioned variant
+  manifests (`bench/cheetah_variants/v2.0.json`), with automatic family/syntax
+  grouping and optional Docker execution for the legacy Python 2.7 runtime.
+- `bench/cheetah_report.py`: summarizes Cheetah comparison CSV files with verdict
+  agreement, KhSAT/Cheetah winners, timeouts/errors, and time distributions.
+- `bench/translate.py`: S5-to-IntoHylo conversion with round-trip validation.
+
+Final CSVs are in `results/bell_curve/` and `results/cheetah/`. Large formula sets
+go under `data/formulas/` and are ignored by Git.
+
+## Docker
+
+A pinned KhSAT image is provided in `Dockerfile`:
+
+```bash
+docker-compose run --rm khsat python3 s5_solver_dcc.py -i "E E x"
+```
+
+Cheetah 2.0 uses a separate pinned Python 2.7 image in
+`docker/cheetah/Dockerfile`; see `docker/README.md` for host and container
+comparison commands.
+
+Summarize a comparison CSV, including KhSAT/Cheetah winners and time
+distributions:
+
+```bash
+python3 -m bench.cheetah_report \
+  results/raw/cheetah_vs_khsat.csv \
+  --output-summary results/raw/cheetah_vs_khsat_summary.csv
+```
+
+Use `--group-by family`, `--group-by syntax`, or `--group-by all` for a detailed
+breakdown. See `bench/README.md` for the full Cheetah comparison workflow.

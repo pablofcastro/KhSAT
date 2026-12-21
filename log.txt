@@ -1,0 +1,38 @@
+===========================================================================
+ 🚀 INICIANDO SUITE DE PRUEBAS EXTREMA PARA KhSAT Y S5ModelChecker
+===========================================================================
+[01/22] Proposicional Trivial SAT                     ... ✅ PASÓ [SAT] (W=1)
+[02/22] Contradicción Clásica                         ... ✅ PASÓ [UNSAT] (W=1)
+[03/22] Tautología Proposicional                      ... ✅ PASÓ [SAT] (W=1)
+[04/22] Constante Top                                 ... ✅ PASÓ [SAT] (W=1)
+[05/22] Constante Bot                                 ... ✅ PASÓ [UNSAT] (W=1)
+[06/22] Simplificación con Top                        ... ✅ PASÓ [SAT] (W=1)
+[07/22] Simplificación con Bot                        ... ✅ PASÓ [UNSAT] (W=1)
+[08/22] Axioma K (Violación)                          ... ✅ PASÓ [UNSAT] (W=2)
+[09/22] Axioma T - Reflexividad (Violación)           ... ✅ PASÓ [UNSAT] (W=1)
+[10/22] Axioma 4 - Transitividad (Violación)          ... ✅ PASÓ [UNSAT] (W=2)
+[11/22] Axioma 5 - Euclidiano (Violación)             ... ✅ PASÓ [UNSAT] (W=2)
+[12/22] Dualidad Modal 1                              ... ✅ PASÓ [UNSAT] (W=2)
+[13/22] Dualidad Modal 2                              ... ✅ PASÓ [UNSAT] (W=2)
+[14/22] Caja vs Diamante Incompatible                 ... ✅ PASÓ [UNSAT] (W=2)
+[15/22] Diamantes Independientes (Requiere W>=2)      ... ✅ PASÓ [SAT] (W=2)
+[16/22] Diamantes Compatibles Compartidos             ... ✅ PASÓ [SAT] (W=1)
+[17/22] Diamante con Contradicción Interna            ... ✅ PASÓ [UNSAT] (W=2)
+[18/22] Cajas Contradictorias                         ... ✅ PASÓ [UNSAT] (W=1)
+[19/22] Reducción de Profundidad S5 - Positiva        ... ✅ PASÓ [UNSAT] (W=2)
+[20/22] Reducción de Profundidad S5 - Satisfacible    ... ✅ PASÓ [SAT] (W=2)
+[21/22] Interacción Crítica Cruzada                   ... ✅ PASÓ [UNSAT] (W=4)
+[22/22] Anidación Compleja SAT                        ... ✅ PASÓ [SAT] (W=1)
+
+===========================================================================
+ 🧪 EJECUTANDO PRUEBAS UNITARIAS DE INYECCIÓN DE FALLOS EN S5ModelChecker
+===========================================================================
+[MC-1] Rechazo de root_world inválido (99) ........ ✅ PASÓ (Lanzó ValueError correctamente)
+[MC-2] Rechazo de mundo huérfano en valuación ..... ✅ PASÓ (Lanzó ValueError correctamente)
+[MC-3] Detección de modelo corrupto (Box Violado) . ✅ PASÓ (Detectó la corrupción y devolvió False)
+
+===========================================================================
+ RESUMEN FINAL:
+  • Pruebas de Pipeline y Semántica S5 : 22/22 Pasadas
+  • Pruebas de Robustez Model Checker : 3/3 Pasadas
+===========================================================================

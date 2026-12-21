@@ -1,93 +1,63 @@
-"""
-S5 Kripke Model Checker (Strict Semantic Version).
-Verifies whether an explicit Kripke Model M = <W, R, V> satisfies an S5 AST formula.
-In S5 logic, the accessibility relation R is universal over W (R = W x W).
-"""
+"""Explicit Kripke model checker for S5 formulas."""
 
-import S5.AST_S5 as ast
+from . import ast
 
 
 class S5ModelChecker:
     def __init__(self, worlds, valuation, root_world=None):
-        """
-        :param worlds: Iterable, explicit set or list of valid world identifiers (e.g., [1, 2, 3] or {10, 20}).
-        :param valuation: Dict[(var_name, world_id), bool], truth assignment.
-        :param root_world: World identifier where the formula is verified (defaults to first in worlds).
-        """
         if not worlds:
-            raise ValueError("El conjunto de mundos W no puede estar vacío.")
+            raise ValueError("The world set W cannot be empty.")
 
-        self.W = sorted(list(set(worlds)))
-
-        # 1. Asignar y validar el mundo raíz
-        self.root_world = self.W[0] if root_world is None else root_world
-        if self.root_world not in self.W:
+        self.worlds = sorted(set(worlds))
+        self.root_world = self.worlds[0] if root_world is None else root_world
+        if self.root_world not in self.worlds:
             raise ValueError(
-                f"El mundo raíz designado ({self.root_world}) no pertenece al conjunto de mundos W={self.W}."
+                f"Root world {self.root_world} is not in W={self.worlds}."
             )
 
-        # 2. Validar que la valuación no contenga referencias a mundos fuera de W
-        invalid_worlds = {w for (_, w) in valuation.keys() if w not in self.W}
+        invalid_worlds = {w for (_, w) in valuation if w not in self.worlds}
         if invalid_worlds:
             raise ValueError(
-                f"La valuación contiene asignaciones para mundos inexistentes en W: {invalid_worlds}"
+                f"Valuation contains worlds outside W: {invalid_worlds}."
             )
 
-        self.V = valuation
+        self.valuation = valuation
         self.eval_cache = {}
 
-    def evaluate(self, node, w):
-        """Evaluación recursiva directa bajo semántica de Kripke."""
-        if w not in self.W:
-            raise ValueError(f"Intento de evaluar en un mundo inexistente: {w}")
+    def evaluate(self, node, world):
+        if world not in self.worlds:
+            raise ValueError(f"Cannot evaluate at missing world: {world}")
 
-        cache_key = (id(node), w)
-        if cache_key in self.eval_cache:
-            return self.eval_cache[cache_key]
+        key = (id(node), world)
+        if key in self.eval_cache:
+            return self.eval_cache[key]
 
-        result = False
-        
         if isinstance(node, ast.Var):
-            # Convención de Mundo Cerrado (CWA)
-            result = self.V.get((node.name, w), False)
-
+            result = self.valuation.get((node.name, world), False)
         elif isinstance(node, ast.Not):
-            result = not self.evaluate(node.operand, w)
-
+            result = not self.evaluate(node.operand, world)
         elif isinstance(node, ast.And):
-            result = self.evaluate(node.left, w) and self.evaluate(node.right, w)
-
+            result = self.evaluate(node.left, world) and self.evaluate(
+                node.right, world
+            )
         elif isinstance(node, ast.Or):
-            result = self.evaluate(node.left, w) or self.evaluate(node.right, w)
-
+            result = self.evaluate(node.left, world) or self.evaluate(
+                node.right, world
+            )
         elif isinstance(node, ast.Box):
-            # Semántica S5: Accesibilidad universal sobre W
-            result = all(self.evaluate(node.operand, wp) for wp in self.W)
-
+            result = all(self.evaluate(node.operand, w) for w in self.worlds)
         elif isinstance(node, ast.Diamond):
-            # Semántica S5: Accesibilidad universal sobre W
-            result = any(self.evaluate(node.operand, wp) for wp in self.W)
-
+            result = any(self.evaluate(node.operand, w) for w in self.worlds)
         elif isinstance(node, ast.Top):
             result = True
-
         elif isinstance(node, ast.Bot):
             result = False
-
         else:
-            # Verificación por nombre de clase para nodos no reducidos
-            node_type = node.__class__.__name__
-            if node_type in ("Imp", "Implies"):
-                result = (not self.evaluate(node.left, w)) or self.evaluate(node.right, w)
-            elif node_type in ("Equiv", "Iff"):
-                result = self.evaluate(node.left, w) == self.evaluate(node.right, w)
-            else:
-                raise TypeError(f"Tipo de nodo AST no reconocido: {type(node)} ({node_type})")
+            raise TypeError(f"Unsupported AST node: {type(node).__name__}")
 
-        self.eval_cache[cache_key] = result
+        self.eval_cache[key] = result
         return result
 
     def verify(self, formula_ast):
-        """Verifica la fórmula en el mundo raíz del modelo."""
         self.eval_cache.clear()
         return self.evaluate(formula_ast, self.root_world)

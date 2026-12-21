@@ -1,18 +1,20 @@
 import logging
-import S5.AST_S5 as ast
-from lark import Lark, Transformer, v_args
-logging.basicConfig(level=logging.DEBUG)
 
-# Define the grammar for plain fuzzy formulas
-grammar = """
+from lark import Lark, Transformer, v_args
+
+from . import ast
+
+logging.getLogger("lark").setLevel(logging.WARNING)
+
+PLAIN_GRAMMAR = """
     ?start: form
     ?form: conj
     ?conj: disj
          | conj "&" disj -> boolean_and
-    
+
     ?disj: elem
-         | disj "|" elem-> boolean_or
-     
+         | disj "|" elem -> boolean_or
+
     ?elem: "~" elem -> boolean_not
          | "E" elem -> diamond
          | "A" elem -> box
@@ -21,14 +23,12 @@ grammar = """
          | "false" -> false
          | "(" form ")"
 
-    var: /[a-z_][a-z0-9_]*/   // Variable: alphanumeric starting with a letter
-    %import common.CNAME
+    var: /[a-z_][a-z0-9_]*/
     %import common.WS
     %ignore WS
 """
 
-# Define the grammar for intohylo formulas
-intohylo_grammar = """
+INTOHYLO_GRAMMAR = """
     ?start: "begin" form "end"
 
     ?form: implication
@@ -37,7 +37,7 @@ intohylo_grammar = """
                 | conjunction "->" implication -> implication
                 | conjunction "<->" implication -> dimplication
 
-    // Se conserva la precedencia original: | antes que &
+    // Preserve the original precedence: | binds tighter than &.
     ?conjunction: disjunction
                 | disjunction ("&" disjunction)+ -> intohylo_conjunction
 
@@ -52,17 +52,16 @@ intohylo_grammar = """
           | "false" -> false
           | "(" form ")"
 
-    var: /p\d+/
-    RELATION: /r\d+/
+    var: /p\\d+/
+    RELATION: /r\\d+/
 
     %import common.WS
     %ignore WS
 """
 
-@v_args(inline=True)
 
-# we define a transformer for creating the AST
-class ASTTransformer(Transformer) :
+@v_args(inline=True)
+class ASTTransformer(Transformer):
     boolean_and = ast.And
     boolean_or = ast.Or
     boolean_not = ast.Not
@@ -71,6 +70,7 @@ class ASTTransformer(Transformer) :
     var = ast.Var
     true = ast.Top
     false = ast.Bot
+
 
 @v_args(inline=True)
 class IntoHyloASTTransformer(Transformer):
@@ -82,11 +82,10 @@ class IntoHyloASTTransformer(Transformer):
     def _balanced(self, operands, constructor):
         if len(operands) == 1:
             return operands[0]
-
         middle = len(operands) // 2
         return constructor(
             self._balanced(operands[:middle], constructor),
-            self._balanced(operands[middle:], constructor)
+            self._balanced(operands[middle:], constructor),
         )
 
     def intohylo_conjunction(self, first, *rest):
@@ -109,20 +108,14 @@ class IntoHyloASTTransformer(Transformer):
         right_to_left = ast.Or(ast.Not(right), left)
         return ast.And(left_to_right, right_to_left)
 
-# Create the Lark parser instances for both grammars
-plain_parser = Lark(grammar, start="start", parser="lalr")
-intohylo_parser = Lark(intohylo_grammar, start="start", parser="lalr")
 
-# a function to parse a string, it returns an AST
-def parse(form, intohylo=False) :
+PLAIN_PARSER = Lark(PLAIN_GRAMMAR, start="start", parser="lalr")
+INTOHYLO_PARSER = Lark(INTOHYLO_GRAMMAR, start="start", parser="lalr")
+
+
+def parse(formula, intohylo=False):
     if intohylo:
-        tree = intohylo_parser.parse(form)
+        tree = INTOHYLO_PARSER.parse(formula)
         return IntoHyloASTTransformer().transform(tree)
-
-    tree = plain_parser.parse(form)
+    tree = PLAIN_PARSER.parse(formula)
     return ASTTransformer().transform(tree)
-
-# some tests for testing the parser
-def tests() :
-    pass
- 

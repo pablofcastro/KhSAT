@@ -210,3 +210,8 @@ Benchmark/.DS_Store
 Benchmark/generator/.DS_Store
 Benchmark/generator/.vscode/launch.json
 profile_results.txt
+
+# Local benchmark datasets and raw intermediate runs
+data/formulas/
+results/archive/
+results/raw/

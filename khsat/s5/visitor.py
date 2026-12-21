@@ -1,29 +1,27 @@
 from abc import ABC, abstractmethod
 
-#Visitor interface for Kh formulas
 
 class FormulaVisitor(ABC):
-
     @abstractmethod
-    def visit_var(self, var, info) :
+    def visit_var(self, var, info):
         pass
 
     @abstractmethod
-    def visit_or(self, conj, info) :
+    def visit_or(self, or_exp, info):
         pass
 
     @abstractmethod
-    def visit_and(self, disj, info) :
+    def visit_and(self, and_exp, info):
         pass
 
     @abstractmethod
-    def visit_not(self, neg, info) :
+    def visit_not(self, not_exp, info):
         pass
 
     @abstractmethod
-    def visit_box(self, box, info) :
+    def visit_box(self, box_exp, info):
         pass
 
     @abstractmethod
-    def visit_diamond(self, diamond, info) :
+    def visit_diamond(self, diamond_exp, info):
         pass

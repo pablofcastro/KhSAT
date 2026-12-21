@@ -1,0 +1,20 @@
+{
+  "campaign": "phase_transition",
+  "sampling": "grid",
+  "seed": 20261221,
+  "replicates": 5,
+  "clause_size": 3,
+  "worlds": [100, 250, 500, 750, 1000],
+  "ratio": {
+    "min": 2.0,
+    "max": 14.0,
+    "step": 1.0
+  },
+  "modal_ratio": 1.0,
+  "diamond_density": 1.0,
+  "variables": {
+    "mode": "auto",
+    "min": 10
+  },
+  "output_dir": "data/formulas/phase_transition"
+}

@@ -7,8 +7,7 @@ Fast 1-pass visitor simplifying adjacent nested modalities in S5:
 - Diamond(Box(p)) -> Box(p)
 """
 
-import S5.AST_S5 as ast
-import S5.form_visitor as visitor
+from . import ast, visitor
 
 
 class ModalCollapse(visitor.FormulaVisitor):
