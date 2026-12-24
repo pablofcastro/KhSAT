@@ -1,6 +1,6 @@
 """S5 to Z3 direct propositional encoding over an explicit world bound."""
 
-from z3 import Bool, BoolRef, BoolVal, main_ctx, z3core
+from z3 import Bool, BoolRef, BoolVal, FreshBool, main_ctx, z3core
 
 from . import ast, visitor
 from .normal_form import is_global_var
@@ -104,3 +104,41 @@ class ToSAT(visitor.FormulaVisitor):
                 ]
                 self.modal_cache[key] = fast_or(subforms)
         return self.modal_cache[key]
+
+
+class ToSATConstraint(ToSAT):
+    """Z3 AST encoder adding bidirectional auxiliary variables for modal nodes."""
+
+    def __init__(self, size, diamond_world_map=None):
+        super().__init__(size=size, diamond_world_map=diamond_world_map)
+        self.modal_aux_vars = {}
+        self.aux_constraints = []
+
+    def visit_box(self, box_exp, info=None):
+        key = id(box_exp)
+        if key not in self.modal_aux_vars:
+            aux_var = FreshBool("s5_box", ctx=self.ctx)
+            self.modal_aux_vars[key] = aux_var
+            subforms = [
+                box_exp.operand.accept(self, world)
+                for world in range(1, self.size + 1)
+            ]
+            self.aux_constraints.append(aux_var == fast_and(subforms))
+        return self.modal_aux_vars[key]
+
+    def visit_diamond(self, diamond_exp, info=None):
+        key = id(diamond_exp)
+        if key not in self.modal_aux_vars:
+            aux_var = FreshBool("s5_diamond", ctx=self.ctx)
+            self.modal_aux_vars[key] = aux_var
+            if self.diamond_world_map is not None:
+                witness_world = self.diamond_world_map[str(diamond_exp.operand)]
+                body = diamond_exp.operand.accept(self, witness_world)
+            else:
+                subforms = [
+                    diamond_exp.operand.accept(self, world)
+                    for world in range(1, self.size + 1)
+                ]
+                body = fast_or(subforms)
+            self.aux_constraints.append(aux_var == body)
+        return self.modal_aux_vars[key]

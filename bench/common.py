@@ -171,7 +171,7 @@ def add_solver_optimization_args(arg_parser):
         "--encoding",
         choices=ENCODINGS,
         default="direct",
-        help="SAT encoding (default: direct)",
+        help="SAT encoding: direct, constraints, tseitin, or cnf (default: direct)",
     )
     arg_parser.add_argument(
         "--diamond-worlds",

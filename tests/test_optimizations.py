@@ -1,7 +1,7 @@
 """Flag-matrix verification and unit tests for S5 optimizations.
 
-Tests all 16 combinations of:
-- encoding: direct, cnf
+Tests all 32 combinations of:
+- encoding: direct, constraints, tseitin, cnf
 - diamond_worlds: all, fixed
 - s5nf: collapse, flatten
 - enable_iwb: True, False
@@ -18,7 +18,7 @@ import unittest
 from z3 import sat
 
 from bench import common
-from s5 import ast, dcc, legacy, nnf, normal_form, parser, solver, to_cnf
+from s5 import ast, dcc, encodings, legacy, nnf, normal_form, parser, solver, to_cnf
 
 ALL_CONFIGS = list(
     itertools.product(
@@ -85,7 +85,8 @@ HANDCRAFTED_FORMULAS = [
 
 
 class OptimizationMatrixTests(unittest.TestCase):
-    def test_handcrafted_all_16_configs(self):
+    def test_handcrafted_all_configs(self):
+        self.assertEqual(len(ALL_CONFIGS), 32)
         for name, formula_text in HANDCRAFTED_FORMULAS:
             ast_node = parser.parse(formula_text)
             expected = reference_status(ast_node)
@@ -109,7 +110,7 @@ class OptimizationMatrixTests(unittest.TestCase):
                     if expected == "SAT":
                         self.assertTrue(result.model_verified)
 
-    def test_random_formulas_all_16_configs_match_reference(self):
+    def test_random_formulas_all_configs_match_reference(self):
         for seed in range(60):
             rng = random.Random(1000 + seed)
             formula = random_formula(rng, max_depth=rng.randint(2, 4))
@@ -160,10 +161,55 @@ class ToCNFTests(unittest.TestCase):
         # Two distinct And AST nodes with identical operand sets share one Tseitin var.
         a = ast.And(ast.Var("p"), ast.Var("q"))
         b = ast.And(ast.Var("q"), ast.Var("p"))
-        encoder = to_cnf.ToCNF(size=1)
-        lit_a = encoder.encode(a, 1)
-        lit_b = encoder.encode(b, 1)
-        self.assertEqual(lit_a, lit_b)
+        for bidirectional in (False, True):
+            with self.subTest(bidirectional=bidirectional):
+                encoder = to_cnf.ToCNF(size=1, bidirectional=bidirectional)
+                lit_a = encoder.encode(a, 1)
+                lit_b = encoder.encode(b, 1)
+                self.assertEqual(lit_a, lit_b)
+
+    def test_tseitin_emits_bidirectional_clauses_vs_plaisted_greenbaum(self):
+        and_node = ast.And(ast.And(ast.Var("p"), ast.Var("q")), ast.Var("r"))
+        or_node = ast.Or(ast.Or(ast.Var("p"), ast.Var("q")), ast.Var("r"))
+
+        pg_and = to_cnf.ToCNF(size=1, bidirectional=False)
+        t_pg_and = pg_and.encode(and_node, 1)
+        ts_and = to_cnf.ToCNF(size=1, bidirectional=True)
+        t_ts_and = ts_and.encode(and_node, 1)
+        self.assertEqual(len(pg_and.clauses), 3)
+        self.assertEqual(len(ts_and.clauses), 4)
+        self.assertEqual(ts_and.clauses[:3], pg_and.clauses)
+        p_id, q_id, r_id = (
+            ts_and.var_ids[("p", 1)],
+            ts_and.var_ids[("q", 1)],
+            ts_and.var_ids[("r", 1)],
+        )
+        self.assertIn((t_ts_and, -p_id, -q_id, -r_id), ts_and.clauses)
+        self.assertNotIn((t_pg_and, -p_id, -q_id, -r_id), pg_and.clauses)
+
+        pg_or = to_cnf.ToCNF(size=1, bidirectional=False)
+        pg_or.encode(or_node, 1)
+        ts_or = to_cnf.ToCNF(size=1, bidirectional=True)
+        t_ts_or = ts_or.encode(or_node, 1)
+        self.assertEqual(len(pg_or.clauses), 1)
+        self.assertEqual(len(ts_or.clauses), 4)
+        self.assertEqual(ts_or.clauses[0], pg_or.clauses[0])
+        for name in ("p", "q", "r"):
+            self.assertIn((t_ts_or, -ts_or.var_ids[(name, 1)]), ts_or.clauses)
+
+    def test_constraints_encoding_creates_modal_aux_constraints(self):
+        formula = parser.parse("A p & E q")
+        nnf_form = formula.accept(nnf.ToNNF())
+        translator = encodings.ToSATConstraint(size=2)
+        translator.visit_and(nnf_form, 1)
+        self.assertEqual(len(translator.aux_constraints), 2)
+        self.assertEqual(len(translator.modal_aux_vars), 2)
+
+        fixed_translator = encodings.ToSATConstraint(
+            size=2, diamond_world_map={"q": 2}
+        )
+        fixed_translator.visit_and(nnf_form, 1)
+        self.assertEqual(len(fixed_translator.aux_constraints), 2)
 
     def test_fixed_diamond_worlds_retry_message(self):
         formula = (
@@ -229,6 +275,22 @@ class BenchOptimizationFlagsTests(unittest.TestCase):
                 "--no-iwb",
             ],
         )
+
+        for enc in ("constraints", "tseitin"):
+            parsed = arg_parser.parse_args(["--encoding", enc])
+            self.assertEqual(
+                common.solver_config_tag(parsed),
+                f"{enc}-all-collapse-iwb",
+            )
+            self.assertEqual(
+                common.solver_cli_flags(parsed),
+                [
+                    "--encoding", enc,
+                    "--diamond-worlds", "all",
+                    "--s5nf", "collapse",
+                    "--iwb",
+                ],
+            )
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Integer CNF (Plaisted-Greenbaum + structural hashing) S5-to-DIMACS encoder."""
+"""Integer CNF (Plaisted-Greenbaum or Tseitin + structural hashing) S5-to-DIMACS encoder."""
 
 from z3 import is_true
 
@@ -59,15 +59,17 @@ def _simplify_or(lits):
 class ToCNF:
     """Translate an NNF S5 formula directly into integer CNF clauses (DIMACS).
 
-    Because every subformula in NNF has positive polarity, Plaisted-Greenbaum
-    one-way Tseitin definitions preserve equisatisfiability while cutting clause
-    count in half. Identical And/Or/Box/Diamond literal sets share a single
-    Tseitin variable via structural hashing.
+    With ``bidirectional=False`` (default), emits Plaisted-Greenbaum one-way
+    definitions (``t -> op``), preserving equisatisfiability for positive-polarity
+    NNF formulas while reducing clause count. With ``bidirectional=True``, emits
+    full bidirectional Tseitin definitions (``t <-> op``). Identical And/Or/Box/
+    Diamond literal sets share a single auxiliary variable via structural hashing.
     """
 
-    def __init__(self, size, diamond_world_map=None):
+    def __init__(self, size, diamond_world_map=None, bidirectional=False):
         self.size = size
         self.diamond_world_map = diamond_world_map
+        self.bidirectional = bidirectional
         self.next_var = 1
         self.var_ids = {}
         self.clauses = []
@@ -100,6 +102,8 @@ class ToCNF:
             self.struct_cache[key] = t
             neg_t = -t
             self.clauses.extend((neg_t, lit) for lit in simplified)
+            if self.bidirectional:
+                self.clauses.append((t, *(-lit for lit in simplified)))
         return t
 
     def _mk_or(self, lits):
@@ -112,6 +116,8 @@ class ToCNF:
             t = self._new_var()
             self.struct_cache[key] = t
             self.clauses.append((-t, *simplified))
+            if self.bidirectional:
+                self.clauses.extend((t, -lit) for lit in simplified)
         return t
 
     def encode(self, node, world):

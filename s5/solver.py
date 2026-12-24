@@ -13,9 +13,14 @@ from .model_checker import S5ModelChecker
 
 sys.setrecursionlimit(100000)
 
-ENCODINGS = ("direct", "cnf")
+ENCODINGS = ("direct", "constraints", "tseitin", "cnf")
+CNF_ENCODINGS = ("cnf", "tseitin")
 DIAMOND_WORLDS_MODES = ("all", "fixed")
 S5NF_MODES = ("collapse", "flatten")
+
+
+def _is_cnf_encoding(encoding):
+    return encoding in CNF_ENCODINGS
 
 
 @dataclass
@@ -79,10 +84,19 @@ def translate_for_bound(
 ):
     emit(f"Stage: SAT translation (W={worlds})")
     start = time.perf_counter()
-    if encoding == "cnf":
-        translator = to_cnf.ToCNF(size=worlds, diamond_world_map=diamond_world_map)
+    if _is_cnf_encoding(encoding):
+        translator = to_cnf.ToCNF(
+            size=worlds,
+            diamond_world_map=diamond_world_map,
+            bidirectional=(encoding == "tseitin"),
+        )
         translator.assert_root(nnf_form, 1)
         payload = translator.to_dimacs()
+    elif encoding == "constraints":
+        translator = encodings.ToSATConstraint(
+            size=worlds, diamond_world_map=diamond_world_map
+        )
+        payload = nnf_form.accept(translator, 1)
     else:
         translator = encodings.ToSAT(
             size=worlds, diamond_world_map=diamond_world_map
@@ -94,12 +108,19 @@ def translate_for_bound(
     return translator, payload, time.perf_counter() - start
 
 
-def setup_solver(payload, encoding, worlds, emit):
+def setup_solver(payload, encoding, worlds, emit, translator=None):
     emit(f"Stage: Z3 setup (W={worlds})")
     start = time.perf_counter()
     solver = Solver()
-    if encoding == "cnf":
+    if _is_cnf_encoding(encoding):
         solver.from_string(payload)
+    elif encoding == "constraints":
+        if is_and(payload):
+            solver.add(*payload.children())
+        else:
+            solver.add(payload)
+        if translator is not None and translator.aux_constraints:
+            solver.add(*translator.aux_constraints)
     elif is_and(payload):
         solver.add(*payload.children())
     else:
@@ -124,7 +145,9 @@ def _try_bound(
     emit(f"SAT translation time: {times.translation:.6f}")
     emit(f"To SAT time: {times.dcc + times.translation:.6f}")
 
-    solver, setup_time = setup_solver(payload, encoding, worlds, emit)
+    solver, setup_time = setup_solver(
+        payload, encoding, worlds, emit, translator=translator
+    )
     times.solver_setup += setup_time
     emit(f"Z3 setup time: {times.solver_setup:.6f}")
 
@@ -141,7 +164,7 @@ def verify_model(verify_ast, model, worlds, encoding, translator, verbose, emit)
     all_vars = get_all_atomic_vars(verify_ast)
     worlds_list = list(range(1, worlds + 1))
 
-    if encoding == "cnf":
+    if _is_cnf_encoding(encoding):
         valuation = translator.extract_valuation(model, all_vars, worlds_list)
     else:
         ctx = main_ctx()
@@ -408,7 +431,11 @@ def main(argv=None):
         "--encoding",
         choices=ENCODINGS,
         default="direct",
-        help="SAT encoding: direct Z3 AST or integer DIMACS CNF (default: direct)",
+        help=(
+            "SAT encoding: direct Z3 AST, constraints (Z3 AST with modal aux vars), "
+            "tseitin (bidirectional DIMACS CNF), or cnf (Plaisted-Greenbaum DIMACS CNF) "
+            "(default: direct)"
+        ),
     )
     arg_parser.add_argument(
         "--diamond-worlds",
