@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot phase-transition and difficulty figures from KhSAT benchmark CSVs."""
+"""Plot phase-transition and difficulty figures from S5 benchmark CSVs."""
 
 import argparse
 import math

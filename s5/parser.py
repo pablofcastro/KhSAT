@@ -10,10 +10,10 @@ PLAIN_GRAMMAR = """
     ?start: form
     ?form: conj
     ?conj: disj
-         | conj "&" disj -> boolean_and
+         | disj ("&" disj)+ -> boolean_and
 
     ?disj: elem
-         | disj "|" elem -> boolean_or
+         | elem ("|" elem)+ -> boolean_or
 
     ?elem: "~" elem -> boolean_not
          | "E" elem -> diamond
@@ -60,16 +60,30 @@ INTOHYLO_GRAMMAR = """
 """
 
 
+def _balanced_tree(operands, constructor):
+    if len(operands) == 1:
+        return operands[0]
+    middle = len(operands) // 2
+    return constructor(
+        _balanced_tree(operands[:middle], constructor),
+        _balanced_tree(operands[middle:], constructor),
+    )
+
+
 @v_args(inline=True)
 class ASTTransformer(Transformer):
-    boolean_and = ast.And
-    boolean_or = ast.Or
     boolean_not = ast.Not
     box = ast.Box
     diamond = ast.Diamond
     var = ast.Var
     true = ast.Top
     false = ast.Bot
+
+    def boolean_and(self, first, *rest):
+        return _balanced_tree([first, *rest], ast.And)
+
+    def boolean_or(self, first, *rest):
+        return _balanced_tree([first, *rest], ast.Or)
 
 
 @v_args(inline=True)
@@ -79,20 +93,11 @@ class IntoHyloASTTransformer(Transformer):
     true = ast.Top
     false = ast.Bot
 
-    def _balanced(self, operands, constructor):
-        if len(operands) == 1:
-            return operands[0]
-        middle = len(operands) // 2
-        return constructor(
-            self._balanced(operands[:middle], constructor),
-            self._balanced(operands[middle:], constructor),
-        )
-
     def intohylo_conjunction(self, first, *rest):
-        return self._balanced([first, *rest], ast.And)
+        return _balanced_tree([first, *rest], ast.And)
 
     def intohylo_disjunction(self, first, *rest):
-        return self._balanced([first, *rest], ast.Or)
+        return _balanced_tree([first, *rest], ast.Or)
 
     def intohylo_diamond(self, _relation, formula):
         return ast.Diamond(formula)

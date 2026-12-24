@@ -1,10 +1,9 @@
 import random
 import unittest
 
-from khsat.s5 import ast, solver
+from s5 import ast, solver
 
 VARIABLES = ["p", "q", "r", "s"]
-ENCODINGS = ("direct", "constraints")
 
 
 def random_formula(rng, depth=0, max_depth=3):
@@ -33,12 +32,11 @@ class FuzzingTests(unittest.TestCase):
         for seed in range(50):
             rng = random.Random(seed)
             formula = random_formula(rng, max_depth=rng.randint(2, 3))
-            for encoding in ENCODINGS:
-                with self.subTest(seed=seed, encoding=encoding):
-                    result = solver.solve_ast(formula, encoding=encoding, emit=lambda _: None)
-                    self.assertIn(result.status, ("SAT", "UNSAT"))
-                    if result.status == "SAT":
-                        self.assertTrue(result.model_verified)
+            with self.subTest(seed=seed):
+                result = solver.solve_ast(formula, emit=lambda _: None)
+                self.assertIn(result.status, ("SAT", "UNSAT"))
+                if result.status == "SAT":
+                    self.assertTrue(result.model_verified)
 
 
 if __name__ == "__main__":

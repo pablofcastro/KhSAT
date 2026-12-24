@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize KhSAT vs Cheetah comparison CSV files."""
+"""Summarize S5 vs Cheetah comparison CSV files."""
 
 import argparse
 import csv
@@ -18,20 +18,20 @@ METRIC_FIELDS = [
     "comparable",
     "matches",
     "mismatches",
-    "khsat_faster",
+    "s5_faster",
     "cheetah_faster",
     "ties",
     "timed_pairs",
     "verified_models",
-    "khsat_sat",
-    "khsat_unsat",
-    "khsat_timeout",
-    "khsat_error",
+    "s5_sat",
+    "s5_unsat",
+    "s5_timeout",
+    "s5_error",
     "cheetah_sat",
     "cheetah_unsat",
     "cheetah_timeout",
     "cheetah_error",
-    "median_total_time_khsat",
+    "median_total_time_s5",
     "median_total_time_cheetah",
     "median_speedup",
     "geomean_speedup",
@@ -104,19 +104,19 @@ def _new_group():
         "comparable": 0,
         "matches": 0,
         "mismatches": 0,
-        "khsat_faster": 0,
+        "s5_faster": 0,
         "cheetah_faster": 0,
         "ties": 0,
         "verified_models": 0,
-        "khsat_sat": 0,
-        "khsat_unsat": 0,
-        "khsat_timeout": 0,
-        "khsat_error": 0,
+        "s5_sat": 0,
+        "s5_unsat": 0,
+        "s5_timeout": 0,
+        "s5_error": 0,
         "cheetah_sat": 0,
         "cheetah_unsat": 0,
         "cheetah_timeout": 0,
         "cheetah_error": 0,
-        "khsat_times": [],
+        "s5_times": [],
         "cheetah_times": [],
         "speedups": [],
     }
@@ -140,20 +140,20 @@ def _finalize(group):
         "comparable": group["comparable"],
         "matches": group["matches"],
         "mismatches": group["mismatches"],
-        "khsat_faster": group["khsat_faster"],
+        "s5_faster": group["s5_faster"],
         "cheetah_faster": group["cheetah_faster"],
         "ties": group["ties"],
         "timed_pairs": len(group["speedups"]),
         "verified_models": group["verified_models"],
-        "khsat_sat": group["khsat_sat"],
-        "khsat_unsat": group["khsat_unsat"],
-        "khsat_timeout": group["khsat_timeout"],
-        "khsat_error": group["khsat_error"],
+        "s5_sat": group["s5_sat"],
+        "s5_unsat": group["s5_unsat"],
+        "s5_timeout": group["s5_timeout"],
+        "s5_error": group["s5_error"],
         "cheetah_sat": group["cheetah_sat"],
         "cheetah_unsat": group["cheetah_unsat"],
         "cheetah_timeout": group["cheetah_timeout"],
         "cheetah_error": group["cheetah_error"],
-        "median_total_time_khsat": _median(group["khsat_times"]),
+        "median_total_time_s5": _median(group["s5_times"]),
         "median_total_time_cheetah": _median(group["cheetah_times"]),
         "median_speedup": _median(group["speedups"]),
         "geomean_speedup": _geomean(group["speedups"]),
@@ -185,27 +185,27 @@ def summarize(rows, group_by="variant"):
         if _as_bool(row.get("model_verified")) is True:
             group["verified_models"] += 1
 
-        khsat_result = _verdict(row.get("res_khsat", ""))
+        s5_result = _verdict(row.get("res_s5", row.get("res_khsat", "")))
         cheetah_result = _verdict(row.get("res_cheetah", ""))
-        _count_result(group, "khsat", khsat_result)
+        _count_result(group, "s5", s5_result)
         _count_result(group, "cheetah", cheetah_result)
 
-        khsat_time = _positive_float(row.get("total_time_khsat"))
+        s5_time = _positive_float(row.get("total_time_s5", row.get("total_time_khsat")))
         cheetah_time = _positive_float(row.get("total_time_cheetah"))
         if (
             match is True
-            and khsat_result in VERDICTS
+            and s5_result in VERDICTS
             and cheetah_result in VERDICTS
-            and khsat_time is not None
+            and s5_time is not None
             and cheetah_time is not None
         ):
-            group["khsat_times"].append(khsat_time)
+            group["s5_times"].append(s5_time)
             group["cheetah_times"].append(cheetah_time)
-            speedup = cheetah_time / khsat_time
+            speedup = cheetah_time / s5_time
             group["speedups"].append(speedup)
-            if khsat_time < cheetah_time:
-                group["khsat_faster"] += 1
-            elif cheetah_time < khsat_time:
+            if s5_time < cheetah_time:
+                group["s5_faster"] += 1
+            elif cheetah_time < s5_time:
                 group["cheetah_faster"] += 1
             else:
                 group["ties"] += 1
@@ -244,7 +244,7 @@ def print_report(summary, group_by="variant"):
     print(f"Grouped by: {', '.join(GROUP_FIELDS[group_by])}")
     print(
         "Winners use matched SAT/UNSAT pairs with positive times; "
-        "speedup = Cheetah time / KhSAT time."
+        "speedup = Cheetah time / S5 time."
     )
     for row in summary:
         label = " | ".join(
@@ -260,12 +260,12 @@ def print_report(summary, group_by="variant"):
             f"matches={row['matches']} mismatches={row['mismatches']}"
         )
         print(
-            f"  winners: KhSAT={row['khsat_faster']} "
+            f"  winners: S5={row['s5_faster']} "
             f"Cheetah={row['cheetah_faster']} ties={row['ties']}"
         )
         print(
-            f"  KhSAT: SAT={row['khsat_sat']} UNSAT={row['khsat_unsat']} "
-            f"TO={row['khsat_timeout']} ERR={row['khsat_error']} "
+            f"  S5: SAT={row['s5_sat']} UNSAT={row['s5_unsat']} "
+            f"TO={row['s5_timeout']} ERR={row['s5_error']} "
             f"verified_models={row['verified_models']}"
         )
         print(
@@ -273,8 +273,8 @@ def print_report(summary, group_by="variant"):
             f"TO={row['cheetah_timeout']} ERR={row['cheetah_error']}"
         )
         print(
-            "  KhSAT time: "
-            f"median={_display(row['median_total_time_khsat'])}"
+            "  S5 time: "
+            f"median={_display(row['median_total_time_s5'])}"
         )
         print(
             "  Cheetah time: "

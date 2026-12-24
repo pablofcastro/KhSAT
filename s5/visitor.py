@@ -3,6 +3,14 @@ from abc import ABC, abstractmethod
 
 class FormulaVisitor(ABC):
     @abstractmethod
+    def visit_true(self, cons, info):
+        pass
+
+    @abstractmethod
+    def visit_false(self, cons, info):
+        pass
+
+    @abstractmethod
     def visit_var(self, var, info):
         pass
 

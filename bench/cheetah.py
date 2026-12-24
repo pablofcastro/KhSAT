@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare KhSAT against Cheetah on S5 benchmark formulas.
+"""Compare the S5 solver against Cheetah on S5 benchmark formulas.
 
 Cheetah flags and algorithm modes are described by the versioned JSON manifest
 in ``bench/cheetah_variants/``.
@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -33,26 +32,26 @@ CSV_FIELDS = [
     "cheetah_args",
     "instance",
     "run",
-    "res_khsat",
+    "res_s5",
     "res_cheetah",
     "cheetah_error",
     "cheetah_return_code",
     "match",
     "model_verified",
-    "worlds_khsat",
+    "worlds_s5",
     "worlds_cheetah",
-    "parse_time_khsat",
-    "nnf_time_khsat",
-    "dcc_time_khsat",
-    "translation_time_khsat",
-    "solver_setup_time_khsat",
-    "to_sat_time_khsat",
-    "z3_time_khsat",
-    "verification_time_khsat",
+    "parse_time_s5",
+    "nnf_time_s5",
+    "dcc_time_s5",
+    "translation_time_s5",
+    "solver_setup_time_s5",
+    "to_sat_time_s5",
+    "z3_time_s5",
+    "verification_time_s5",
     "sat_time_cheetah",
-    "total_time_khsat",
+    "total_time_s5",
     "total_time_cheetah",
-    "speedup_khsat_vs_cheetah",
+    "speedup_s5_vs_cheetah",
 ]
 
 CHEETAH_PATTERNS = (
@@ -123,22 +122,12 @@ def load_manifest(path):
             raise ValueError(f"Variant {name!r} args must be a list of strings")
         if not isinstance(spec.get("algorithm", ""), str):
             raise ValueError(f"Variant {name!r} algorithm must be a string")
-        requires = spec.get("requires", [])
-        if not isinstance(requires, list) or not all(
-            isinstance(item, str) for item in requires
-        ):
-            raise ValueError(f"Variant {name!r} requires must be a list of strings")
-    if "flags" in data and not isinstance(data["flags"], dict):
-        raise ValueError("Cheetah manifest flags must be an object")
     return data
 
 
-def select_variants(manifest, requested=None, all_variants=False):
+def select_variants(manifest, requested=None):
     """Resolve requested manifest variants."""
-    if all_variants:
-        names = list(manifest["variants"])
-    else:
-        names = list(requested or [manifest["default_variant"]])
+    names = list(requested or [manifest["default_variant"]])
 
     selected = []
     seen = set()
@@ -156,7 +145,6 @@ def select_variants(manifest, requested=None, all_variants=False):
                 "name": name,
                 "algorithm": spec.get("algorithm", "solve"),
                 "args": list(spec.get("args", [])),
-                "requires": list(spec.get("requires", [])),
             }
         )
         seen.add(name)
@@ -192,61 +180,16 @@ def binary_checksum_warning(binary, manifest):
     return ""
 
 
-def build_cheetah_env(ld_library_paths=None, python2_bin=None):
+def build_cheetah_env(ld_library_paths=None):
     """Build the subprocess environment for running Cheetah on the host."""
     env = os.environ.copy()
     library_paths = [str(Path(path).resolve()) for path in ld_library_paths or []]
-    if python2_bin:
-        python2_path = Path(python2_bin).resolve()
-        if not python2_path.exists():
-            raise ValueError(f"Python 2 binary not found: {python2_path}")
-        inferred_lib = python2_path.parent.parent / "lib"
-        if inferred_lib.is_dir():
-            library_paths.append(str(inferred_lib))
-        env["PATH"] = (
-            str(python2_path.parent)
-            + os.pathsep
-            + env.get("PATH", "")
-        )
     existing_library_path = env.get("LD_LIBRARY_PATH", "")
     if existing_library_path:
         library_paths.append(existing_library_path)
     if library_paths:
         env["LD_LIBRARY_PATH"] = os.pathsep.join(library_paths)
     return env
-
-
-def python2_available(env):
-    executable = shutil.which("python", path=env.get("PATH", ""))
-    if executable is None:
-        return False
-    try:
-        process = subprocess.run(
-            [
-                executable,
-                "-c",
-                "import sys; raise SystemExit(0 if sys.version_info[0] == 2 else 1)",
-            ],
-            capture_output=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return process.returncode == 0
-
-
-def validate_runtime(variants, env, docker_image):
-    needs_python2 = any("python2.7" in variant["requires"] for variant in variants)
-    if needs_python2 and not docker_image and not python2_available(env):
-        names = ", ".join(
-            variant["name"]
-            for variant in variants
-            if "python2.7" in variant["requires"]
-        )
-        raise ValueError(
-            f"Variant(s) {names} require Python 2.7 for rc2.py; "
-            "pass --python2-bin /path/to/python2.7"
-        )
 
 
 def build_cheetah_command(cheetah_bin, formula_path, cheetah_args, docker_image=None):
@@ -294,14 +237,13 @@ def parse_cheetah_output(output):
     return metrics
 
 
-def run_khsat(solver_script, formula_path, syntax, encoding, timeout):
+def run_s5(solver_script, formula_path, syntax, timeout, extra_args=None):
     command = [
         sys.executable,
         str(solver_script),
         "-f",
         str(formula_path),
-        "--encoding",
-        encoding,
+        *(extra_args or []),
     ]
     if syntax == "intohylo":
         command.append("--intohylo")
@@ -312,7 +254,7 @@ def run_khsat(solver_script, formula_path, syntax, encoding, timeout):
             text=True,
             timeout=timeout,
         )
-        metrics = common.parse_khsat_output(process.stdout)
+        metrics = common.parse_s5_output(process.stdout)
         if process.returncode != 0:
             metrics["result"] = "ERR"
         return metrics
@@ -378,18 +320,18 @@ def run_cheetah(
         return metrics
 
 
-def build_row(variant, formula_path, run_index, khsat, cheetah, timeout, metadata=None):
+def build_row(variant, formula_path, run_index, s5_metrics, cheetah, timeout, metadata=None):
     metadata = metadata or {}
     verdicts = ("SAT", "UNSAT")
     match = ""
-    if khsat["result"] in verdicts and cheetah["result"] in verdicts:
-        match = khsat["result"] == cheetah["result"]
+    if s5_metrics["result"] in verdicts and cheetah["result"] in verdicts:
+        match = s5_metrics["result"] == cheetah["result"]
 
-    total_khsat = timeout if khsat["result"] == "TO" else khsat["total_time"]
+    total_s5 = timeout if s5_metrics["result"] == "TO" else s5_metrics["total_time"]
     total_cheetah = timeout if cheetah["result"] == "TO" else cheetah["total_time"]
     speedup = -1.0
-    if match is True and total_khsat > 0 and total_cheetah > 0:
-        speedup = round(total_cheetah / total_khsat, 3)
+    if match is True and total_s5 > 0 and total_cheetah > 0:
+        speedup = round(total_cheetah / total_s5, 3)
 
     cheetah_args = metadata.get("cheetah_args", [])
     if isinstance(cheetah_args, (list, tuple)):
@@ -412,34 +354,38 @@ def build_row(variant, formula_path, run_index, khsat, cheetah, timeout, metadat
         "cheetah_args": cheetah_args,
         "instance": formula_path.name,
         "run": run_index,
-        "res_khsat": khsat["result"],
+        "res_s5": s5_metrics["result"],
         "res_cheetah": cheetah["result"],
         "cheetah_error": cheetah["error"],
         "cheetah_return_code": cheetah["return_code"],
         "match": match,
-        "model_verified": khsat["model_verified"],
-        "worlds_khsat": khsat["worlds"],
+        "model_verified": s5_metrics["model_verified"],
+        "worlds_s5": s5_metrics["worlds"],
         "worlds_cheetah": cheetah["worlds"],
-        "parse_time_khsat": khsat["parse_time"],
-        "nnf_time_khsat": khsat["nnf_time"],
-        "dcc_time_khsat": khsat["dcc_time"],
-        "translation_time_khsat": khsat["translation_time"],
-        "solver_setup_time_khsat": khsat["solver_setup_time"],
-        "to_sat_time_khsat": khsat["to_sat_time"],
-        "z3_time_khsat": khsat["z3_time"],
-        "verification_time_khsat": khsat["verification_time"],
+        "parse_time_s5": s5_metrics["parse_time"],
+        "nnf_time_s5": s5_metrics["nnf_time"],
+        "dcc_time_s5": s5_metrics["dcc_time"],
+        "translation_time_s5": s5_metrics["translation_time"],
+        "solver_setup_time_s5": s5_metrics["solver_setup_time"],
+        "to_sat_time_s5": s5_metrics["to_sat_time"],
+        "z3_time_s5": s5_metrics["z3_time"],
+        "verification_time_s5": s5_metrics["verification_time"],
         "sat_time_cheetah": cheetah["sat_time"],
-        "total_time_khsat": total_khsat,
+        "total_time_s5": total_s5,
         "total_time_cheetah": total_cheetah,
-        "speedup_khsat_vs_cheetah": speedup,
+        "speedup_s5_vs_cheetah": speedup,
     }
 
 
 def run_task(task, args, manifest, env):
     variant, formula_path, run_index = task
     syntax = common.formula_syntax(formula_path)
-    khsat = run_khsat(
-        SOLVER_SCRIPT, formula_path, syntax, args.encoding, args.timeout
+    s5_metrics = run_s5(
+        SOLVER_SCRIPT,
+        formula_path,
+        syntax,
+        args.timeout,
+        extra_args=common.solver_cli_flags(args),
     )
     cheetah = run_cheetah(
         args.cheetah_bin,
@@ -461,7 +407,7 @@ def run_task(task, args, manifest, env):
         variant["name"],
         formula_path,
         run_index,
-        khsat,
+        s5_metrics,
         cheetah,
         args.timeout,
         metadata=metadata,
@@ -513,11 +459,6 @@ def parse_arguments():
         help="Manifest variant to run (repeat for multiple variants)",
     )
     parser.add_argument(
-        "--all-variants",
-        action="store_true",
-        help="Run every variant declared in the manifest",
-    )
-    parser.add_argument(
         "--ld-library-path",
         dest="ld_library_paths",
         action="append",
@@ -526,27 +467,24 @@ def parse_arguments():
         help="Library directory for libpython2.7 (repeat for multiple paths)",
     )
     parser.add_argument(
-        "--python2-bin",
-        type=Path,
-        help="Python 2.7 executable; its directory is prepended to PATH",
-    )
-    parser.add_argument(
         "--cheetah-docker-image",
         help="Run Cheetah from this Docker image instead of on the host",
     )
-    parser.add_argument(
-        "--encoding", choices=("direct", "constraints"), default="direct"
-    )
+    common.add_solver_optimization_args(parser)
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument(
         "--output",
         type=Path,
-        default=root_dir / "results" / "raw" / "cheetah_vs_khsat.csv",
+        default=None,
     )
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    if args.output is None:
+        tag = common.solver_config_tag(args)
+        filename = f"cheetah_vs_s5_{tag}.csv" if tag else "cheetah_vs_s5.csv"
+        args.output = root_dir / "results" / "raw" / filename
     if args.runs < 1:
         parser.error("--runs must be at least 1")
     if args.timeout <= 0:
@@ -563,7 +501,6 @@ def main():
         variants = select_variants(
             manifest,
             requested=args.variant,
-            all_variants=args.all_variants,
         )
         cheetah_bin = resolve_cheetah_binary(args.cheetah_bin, manifest)
         if not cheetah_bin.exists():
@@ -571,8 +508,7 @@ def main():
         if args.cheetah_docker_image:
             env = os.environ.copy()
         else:
-            env = build_cheetah_env(args.ld_library_paths, args.python2_bin)
-            validate_runtime(variants, env, args.cheetah_docker_image)
+            env = build_cheetah_env(args.ld_library_paths)
         warning = binary_checksum_warning(cheetah_bin, manifest)
         if warning:
             print(warning)
@@ -629,7 +565,7 @@ def main():
                         mismatches += 1
                         print(
                             f"MISMATCH {row['instance']}: "
-                            f"KhSAT={row['res_khsat']} "
+                            f"S5={row['res_s5']} "
                             f"Cheetah={row['res_cheetah']}"
                         )
                 if row["model_verified"] is True:

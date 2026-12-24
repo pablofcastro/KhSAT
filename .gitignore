@@ -215,3 +215,10 @@ profile_results.txt
 data/formulas/
 results/archive/
 results/raw/
+PLAN_TESIS.md
+
+# Local AI / Antigravity agent customizations
+AGENTS.md
+GEMINI.md
+.agents/
+.agent/

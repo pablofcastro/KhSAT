@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "khsat"
+name = "s5-solver"
 version = "0.1.0"
 description = "SAT-based solver for modal logic S5 with DCC and IWB"
 requires-python = ">=3.10"
@@ -18,4 +18,4 @@ bench = [
 ]
 
 [tool.setuptools]
-packages = ["khsat", "khsat.s5"]
+packages = ["s5"]

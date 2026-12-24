@@ -1,6 +1,6 @@
 import unittest
 
-from khsat.s5 import ast, parser
+from s5 import ast, parser
 
 
 class ParserTests(unittest.TestCase):

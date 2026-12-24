@@ -1,5 +1,5 @@
 services:
-  khsat:
+  s5:
     build: .
     working_dir: /app
     volumes:
@@ -11,7 +11,7 @@ services:
     build:
       context: .
       dockerfile: docker/cheetah/Dockerfile
-    image: khsat-cheetah:2.0
+    image: s5-cheetah:2.0
     profiles: ["cheetah"]
     working_dir: /opt/cheetah
     volumes:

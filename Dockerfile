@@ -6,7 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY pyproject.toml README.md ./
-COPY khsat ./khsat
+COPY s5 ./s5
 COPY s5_solver_dcc.py s5_solver.py ./
 RUN pip install --no-cache-dir .
 

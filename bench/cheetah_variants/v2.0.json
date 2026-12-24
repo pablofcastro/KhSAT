@@ -7,48 +7,9 @@
   "runtime": {
     "python": "2.7.18",
     "shared_library": "libpython2.7.so.1.0",
-    "notes": "Cheetah2.0 links against libpython2.7.so.1.0. The minimal-4 mode also runs ./rc2.py with Python 2.7 and the bundled PySAT extensions."
+    "notes": "Cheetah2.0 links against libpython2.7.so.1.0."
   },
   "default_variant": "default",
-  "flags": {
-    "-model": {
-      "description": "Print the S5 model after solving.",
-      "takes_value": false
-    },
-    "-no-result": {
-      "description": "Skip solving and output only the translation data; produces no SAT/UNSAT verdict.",
-      "takes_value": false
-    },
-    "-s5nf": {
-      "description": "Write the S5 normal form to a file (-s5nf=<path>).",
-      "takes_value": true
-    },
-    "-satcnf": {
-      "description": "Write the propositional SAT formula to a file (-satcnf=<path>).",
-      "takes_value": true
-    },
-    "-minimal=1": {
-      "description": "Minimal-model algorithm mode 1.",
-      "algorithm": "minimal",
-      "level": 1
-    },
-    "-minimal=2": {
-      "description": "Minimal-model algorithm mode 2.",
-      "algorithm": "minimal",
-      "level": 2
-    },
-    "-minimal=3": {
-      "description": "Minimal-model algorithm mode 3.",
-      "algorithm": "minimal",
-      "level": 3
-    },
-    "-minimal=4": {
-      "description": "Minimal-model algorithm mode 4 using the bundled Python 2.7 RC2 helper.",
-      "algorithm": "minimal-rc2",
-      "level": 4,
-      "requires": ["python2.7"]
-    }
-  },
   "variants": {
     "default": {
       "description": "Standard Cheetah 2.0 solve mode.",
@@ -59,27 +20,6 @@
       "description": "Solve and print the S5 model.",
       "algorithm": "solve+model",
       "args": ["-model"]
-    },
-    "minimal-1": {
-      "description": "Minimal-model mode 1.",
-      "algorithm": "minimal",
-      "args": ["-minimal=1"]
-    },
-    "minimal-2": {
-      "description": "Minimal-model mode 2.",
-      "algorithm": "minimal",
-      "args": ["-minimal=2"]
-    },
-    "minimal-3": {
-      "description": "Minimal-model mode 3.",
-      "algorithm": "minimal",
-      "args": ["-minimal=3"]
-    },
-    "minimal-4": {
-      "description": "Minimal-model mode 4 using RC2 (requires Python 2.7 on PATH or --python2-bin).",
-      "algorithm": "minimal-rc2",
-      "args": ["-minimal=4"],
-      "requires": ["python2.7"]
     }
   }
 }

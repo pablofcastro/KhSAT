@@ -13,7 +13,9 @@ from bench import (
     generate,
     plot,
     run,
+    summarize,
     sweep,
+    translate,
 )
 
 
@@ -31,7 +33,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertIn("E", text)
         self.assertIn("A", text)
 
-        from khsat.s5 import solver
+        from s5 import solver
 
         result = solver.solve_formula(text, emit=lambda _: None)
         self.assertIn(result.status, ("SAT", "UNSAT"))
@@ -50,7 +52,7 @@ class GeneratorTests(unittest.TestCase):
 
 
 class OutputParsingTests(unittest.TestCase):
-    def test_parse_khsat_output(self):
+    def test_parse_s5_output(self):
         output = "\n".join(
             [
                 "Stage: Parse",
@@ -65,16 +67,16 @@ class OutputParsingTests(unittest.TestCase):
                 "Total time: 0.050000",
             ]
         )
-        metrics = common.parse_khsat_output(output)
+        metrics = common.parse_s5_output(output)
         self.assertEqual(metrics["result"], "SAT")
         self.assertEqual(metrics["worlds"], 2)
         self.assertEqual(metrics["parse_time"], 0.01)
         self.assertEqual(metrics["total_time"], 0.05)
         self.assertTrue(metrics["model_verified"])
 
-    def test_parse_khsat_output_unsat_verdict(self):
+    def test_parse_s5_output_unsat_verdict(self):
         for verdict in ("UNSAT", "unsat"):
-            metrics = common.parse_khsat_output(f"The formula is {verdict}.")
+            metrics = common.parse_s5_output(f"The formula is {verdict}.")
             self.assertEqual(metrics["result"], "UNSAT")
 
     def test_parse_cheetah_output(self):
@@ -93,8 +95,8 @@ class OutputParsingTests(unittest.TestCase):
         self.assertAlmostEqual(metrics["total_time"], 0.005)
 
     def test_build_comparison_row(self):
-        khsat = common.empty_solver_metrics()
-        khsat.update(result="SAT", total_time=0.2, model_verified=True, worlds=2)
+        s5_metrics = common.empty_solver_metrics()
+        s5_metrics.update(result="SAT", total_time=0.2, model_verified=True, worlds=2)
         cheetah_metrics = {
             "result": "SAT",
             "worlds": 2,
@@ -104,10 +106,10 @@ class OutputParsingTests(unittest.TestCase):
             "return_code": 0,
         }
         row = cheetah.build_row(
-            "default", Path("formula.s5"), 1, khsat, cheetah_metrics, 5.0
+            "default", Path("formula.s5"), 1, s5_metrics, cheetah_metrics, 5.0
         )
         self.assertTrue(row["match"])
-        self.assertEqual(row["speedup_khsat_vs_cheetah"], 2.0)
+        self.assertEqual(row["speedup_s5_vs_cheetah"], 2.0)
 
 
 class CheetahManifestTests(unittest.TestCase):
@@ -115,18 +117,13 @@ class CheetahManifestTests(unittest.TestCase):
         manifest = cheetah.load_manifest(cheetah.DEFAULT_MANIFEST)
         self.assertEqual(manifest["id"], "cheetah-2.0")
         self.assertEqual(manifest["cheetah_version"], "2.0")
-        self.assertIn("default", manifest["variants"])
+        self.assertEqual(list(manifest["variants"]), ["default", "model"])
         self.assertEqual(manifest["variants"]["model"]["args"], ["-model"])
-        self.assertIn("-minimal=4", manifest["flags"])
-        self.assertIn("python2.7", manifest["variants"]["minimal-4"]["requires"])
 
     def test_select_variants(self):
         manifest = cheetah.load_manifest(cheetah.DEFAULT_MANIFEST)
         default = cheetah.select_variants(manifest)
         self.assertEqual([variant["name"] for variant in default], ["default"])
-        selected = cheetah.select_variants(manifest, all_variants=True)
-        self.assertEqual(len(selected), len(manifest["variants"]))
-        self.assertEqual(selected[0]["args"], [])
         model = cheetah.select_variants(manifest, ["model", "model"])
         self.assertEqual([variant["name"] for variant in model], ["model"])
         with self.assertRaises(ValueError):
@@ -145,7 +142,7 @@ class CheetahManifestTests(unittest.TestCase):
         self.assertEqual(cwd, str(binary.resolve().parent))
 
         docker_command, docker_cwd = cheetah.build_cheetah_command(
-            binary, formula, ["-model"], docker_image="khsat-cheetah:2.0"
+            binary, formula, ["-model"], docker_image="s5-cheetah:2.0"
         )
         self.assertIsNone(docker_cwd)
         self.assertEqual(docker_command[:4], ["docker", "run", "--rm", "-v"])
@@ -153,7 +150,7 @@ class CheetahManifestTests(unittest.TestCase):
             f"{binary.resolve().parent}:/opt/cheetah:ro", docker_command
         )
         self.assertIn(f"{formula.resolve()}:/formula:ro", docker_command)
-        self.assertIn("khsat-cheetah:2.0", docker_command)
+        self.assertIn("s5-cheetah:2.0", docker_command)
         self.assertEqual(docker_command[-2:], ["-model", "/formula"])
 
 class CheetahReportTests(unittest.TestCase):
@@ -161,10 +158,10 @@ class CheetahReportTests(unittest.TestCase):
         self,
         instance,
         variant="default",
-        res_khsat="SAT",
+        res_s5="SAT",
         res_cheetah="SAT",
         match=True,
-        khsat_time="0.2",
+        s5_time="0.2",
         cheetah_time="0.4",
         model_verified=True,
         family="family-a",
@@ -179,17 +176,17 @@ class CheetahReportTests(unittest.TestCase):
             "run": "1",
             "match": match,
             "model_verified": model_verified,
-            "res_khsat": res_khsat,
+            "res_s5": res_s5,
             "res_cheetah": res_cheetah,
-            "total_time_khsat": khsat_time,
+            "total_time_s5": s5_time,
             "total_time_cheetah": cheetah_time,
         }
 
     def test_summary_counts_winners_and_times(self):
         rows = [
             self._row("a"),
-            self._row("b", khsat_time="0.5", cheetah_time="0.3"),
-            self._row("c", khsat_time="0.4", cheetah_time="0.4"),
+            self._row("b", s5_time="0.5", cheetah_time="0.3"),
+            self._row("c", s5_time="0.4", cheetah_time="0.4"),
             self._row(
                 "d",
                 res_cheetah="UNSAT",
@@ -198,13 +195,13 @@ class CheetahReportTests(unittest.TestCase):
             ),
             self._row(
                 "e",
-                res_khsat="TO",
+                res_s5="TO",
                 match="",
-                khsat_time="120",
+                s5_time="120",
                 cheetah_time="0.2",
                 model_verified=False,
             ),
-            self._row("f", khsat_time="0.1", cheetah_time="0.2"),
+            self._row("f", s5_time="0.1", cheetah_time="0.2"),
         ]
         summary = cheetah_report.summarize(rows)
         self.assertEqual(len(summary), 1)
@@ -215,29 +212,29 @@ class CheetahReportTests(unittest.TestCase):
         self.assertEqual(row["matches"], 4)
         self.assertEqual(row["mismatches"], 1)
         self.assertEqual(row["timed_pairs"], 4)
-        self.assertEqual(row["khsat_faster"], 2)
+        self.assertEqual(row["s5_faster"], 2)
         self.assertEqual(row["cheetah_faster"], 1)
         self.assertEqual(row["ties"], 1)
-        self.assertEqual(row["khsat_timeout"], 1)
-        self.assertEqual(row["khsat_sat"], 5)
+        self.assertEqual(row["s5_timeout"], 1)
+        self.assertEqual(row["s5_sat"], 5)
         self.assertEqual(row["cheetah_unsat"], 1)
         self.assertEqual(row["verified_models"], 4)
-        self.assertAlmostEqual(row["median_total_time_khsat"], 0.3)
+        self.assertAlmostEqual(row["median_total_time_s5"], 0.3)
         self.assertAlmostEqual(row["median_total_time_cheetah"], 0.35)
         self.assertAlmostEqual(row["median_speedup"], 1.5)
-        self.assertNotIn("mean_total_time_khsat", row)
-        self.assertNotIn("sum_total_time_khsat", row)
-        self.assertNotIn("max_total_time_khsat", row)
+        self.assertNotIn("mean_total_time_s5", row)
+        self.assertNotIn("sum_total_time_s5", row)
+        self.assertNotIn("max_total_time_s5", row)
 
     def test_summary_groups_by_variant(self):
         rows = [
             self._row("a"),
-            self._row("b", variant="model", khsat_time="0.2", cheetah_time="0.3"),
+            self._row("b", variant="model", s5_time="0.2", cheetah_time="0.3"),
         ]
         summary = cheetah_report.summarize(rows)
         self.assertEqual([row["variant"] for row in summary], ["default", "model"])
         model = summary[1]
-        self.assertEqual(model["khsat_faster"], 1)
+        self.assertEqual(model["s5_faster"], 1)
         self.assertEqual(model["cheetah_faster"], 0)
 
     def test_write_summary_uses_selected_fields(self):
@@ -248,7 +245,7 @@ class CheetahReportTests(unittest.TestCase):
             cheetah_report.write_summary(path, summary)
             with path.open(newline="", encoding="utf-8") as handle:
                 header = next(csv.reader(handle))
-        self.assertIn("khsat_faster", header)
+        self.assertIn("s5_faster", header)
         self.assertIn("geomean_speedup", header)
 
 
@@ -391,7 +388,6 @@ class SweepTests(unittest.TestCase):
                 path,
                 1,
                 "s5",
-                "direct",
                 metadata,
                 metrics,
                 "",
@@ -471,6 +467,142 @@ class FilenameMetadataTests(unittest.TestCase):
         self.assertEqual(
             common.formula_family(Path("k_ph_n.txt.10.intohylo")), "k_ph"
         )
+
+
+class LegacyRunnerTests(unittest.TestCase):
+    def test_legacy_flag_selects_legacy_solver_and_rejects_opt_flags(self):
+        args = run.parse_arguments(["--folder", "Examples", "--legacy"])
+        script, extra_args = run.resolve_solver_invocation(args)
+        self.assertEqual(script, run.LEGACY_SOLVER_SCRIPT)
+        self.assertEqual(extra_args, [])
+
+        with self.assertRaises(SystemExit):
+            run.parse_arguments(
+                ["--folder", "Examples", "--legacy", "--encoding", "cnf"]
+            )
+
+    def test_default_flag_selects_dcc_solver(self):
+        args = run.parse_arguments(["--folder", "Examples"])
+        script, extra_args = run.resolve_solver_invocation(args)
+        self.assertEqual(script, run.SOLVER_SCRIPT)
+        self.assertIn("--encoding", extra_args)
+
+
+class TranslateBatchTests(unittest.TestCase):
+    def test_translate_batch_filters_unsat_from_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src_dir = tmp_path / "src"
+            out_dir = tmp_path / "out"
+            src_dir.mkdir()
+            (src_dir / "f_sat.s5").write_text("E p1", encoding="utf-8")
+            (src_dir / "f_unsat.s5").write_text("A p1 & E ~p1", encoding="utf-8")
+
+            csv_path = tmp_path / "results.csv"
+            with csv_path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=["instance", "result"])
+                writer.writeheader()
+                writer.writerow({"instance": "f_sat.s5", "result": "SAT"})
+                writer.writerow({"instance": "f_unsat.s5", "result": "UNSAT"})
+
+            generated = translate.translate_batch(
+                src_dir,
+                out_dir,
+                from_csv=csv_path,
+                result_filter="UNSAT",
+            )
+            self.assertEqual([p.name for p in generated], ["f_unsat.intohylo"])
+            content = generated[0].read_text(encoding="utf-8")
+            self.assertTrue(content.startswith("begin "))
+            self.assertIn("[r1]", content)
+            self.assertIn("<r1>", content)
+
+
+class SummarizeTests(unittest.TestCase):
+    def _sample_datasets(self):
+        base_rows = [
+            {
+                "instance": "a.s5",
+                "run": "1",
+                "result": "SAT",
+                "model_verified": "True",
+                "parse_time": "0.01",
+                "nnf_time": "0.01",
+                "dcc_time": "0.01",
+                "translation_time": "0.10",
+                "solver_setup_time": "0.02",
+                "z3_time": "0.25",
+                "verification_time": "0.02",
+                "total_time": "0.40",
+            },
+            {
+                "instance": "b.s5",
+                "run": "1",
+                "result": "UNSAT",
+                "model_verified": "",
+                "parse_time": "0.01",
+                "nnf_time": "0.01",
+                "dcc_time": "0.01",
+                "translation_time": "0.05",
+                "solver_setup_time": "0.02",
+                "z3_time": "0.10",
+                "verification_time": "-1.0",
+                "total_time": "0.20",
+            },
+        ]
+        opt_rows = [
+            {
+                "instance": "a.s5",
+                "run": "1",
+                "result": "SAT",
+                "model_verified": "True",
+                "parse_time": "0.01",
+                "nnf_time": "0.01",
+                "dcc_time": "0.01",
+                "translation_time": "0.02",
+                "solver_setup_time": "0.01",
+                "z3_time": "0.14",
+                "verification_time": "0.01",
+                "total_time": "0.20",
+            },
+            {
+                "instance": "b.s5",
+                "run": "1",
+                "result": "UNSAT",
+                "model_verified": "",
+                "parse_time": "0.01",
+                "nnf_time": "0.01",
+                "dcc_time": "0.01",
+                "translation_time": "0.02",
+                "solver_setup_time": "0.01",
+                "z3_time": "0.04",
+                "verification_time": "-1.0",
+                "total_time": "0.10",
+            },
+        ]
+        return [("baseline", base_rows), ("cnf_flatten", opt_rows)]
+
+    def test_summarize_stages_and_verification(self):
+        datasets = self._sample_datasets()
+        stages = summarize.summarize_stages(datasets)
+        self.assertEqual(len(stages), 2)
+        self.assertEqual(stages[0]["solved"], 2)
+        self.assertAlmostEqual(stages[1]["median_speedup"], 2.0)
+        self.assertAlmostEqual(stages[1]["geomean_speedup"], 2.0)
+
+        verif = summarize.summarize_verification(datasets)
+        self.assertEqual(verif[0]["sat"], 1)
+        self.assertEqual(verif[0]["verified"], 1)
+        self.assertAlmostEqual(verif[0]["verified_pct"], 100.0)
+        self.assertAlmostEqual(verif[0]["median_overhead_pct"], 5.0)
+
+    def test_render_report_markdown_and_latex(self):
+        report = summarize.render_report(
+            self._sample_datasets(), mode="both", output_format="both"
+        )
+        self.assertIn("| Config |", report)
+        self.assertIn(r"\begin{tabular}", report)
+        self.assertIn(r"cnf\_flatten", report)
 
 
 if __name__ == "__main__":

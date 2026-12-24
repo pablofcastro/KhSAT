@@ -3,7 +3,7 @@ This is the AST class hierarchy for Kh
 """
 
 from abc import ABC, abstractmethod
-from khsat.s5.ast import *
+from s5.ast import *
 
 class Clauses(ABC) :
     """ Class for clauses, a clauses is a sequence of Kh or not Kh formulas, without nested modalities

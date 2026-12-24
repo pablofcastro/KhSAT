@@ -1,7 +1,7 @@
 import unittest
 
-from khsat.s5 import ast
-from khsat.s5.model_checker import S5ModelChecker
+from s5 import ast
+from s5.model_checker import S5ModelChecker
 
 
 class ModelCheckerTests(unittest.TestCase):

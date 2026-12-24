@@ -1,6 +1,6 @@
-# KhSAT: S5 SAT solver with DCC and IWB
+# S5 SAT Solver with DCC and IWB
 
-KhSAT decides satisfiability for modal logic S5 using a SAT-based translation with
+This solver decides satisfiability for modal logic S5 using a SAT-based translation with
 Diamond Conflict Coloring (DCC) and Incremental World Bound (IWB). The implementation
 follows the SAT-based S5 approach of Caridroit, Lagniez, Le Berre, de Lima, and
 Montmirail (AAAI 2017).
@@ -44,11 +44,11 @@ begin p1 -> <r1> p2 end
 ## Usage
 
 ```bash
-# Direct encoding (default)
+# Default configuration (direct Z3 AST, DCC+IWB, collapse)
 python3 s5_solver_dcc.py -i "E E x"
 
-# Constraint encoding (fresh auxiliary variable per modal subformula)
-python3 s5_solver_dcc.py --encoding constraints -i "E E x"
+# Optimized Cheetah-style configuration (integer DIMACS CNF, fixed diamond worlds, depth-1 flatten, no IWB)
+python3 s5_solver_dcc.py --encoding cnf --diamond-worlds fixed --s5nf flatten --no-iwb -i "E E x"
 
 # Files and IntoHylo
 python3 s5_solver_dcc.py -f Examples/formula1.s5
@@ -56,18 +56,21 @@ python3 s5_solver_dcc.py --intohylo -f Examples/formula1.intohylo
 ```
 
 Options: `-i/--inline`, `-f/--file`, `-v/--verbose`, `--intohylo`,
-`--encoding {direct,constraints}`.
+`--encoding {direct,cnf}`, `--diamond-worlds {all,fixed}`,
+`--s5nf {collapse,flatten}`, `--iwb` / `--no-iwb`.
 
 The solver prints one line per stage (`Parse`, `NNF/Simplify`, `DCC`,
 `SAT translation`, `Z3 setup`, `Z3 solving`, `Model verification`) with stage times.
-For SAT answers, the model is independently checked by the S5 Kripke model checker.
+For SAT answers, the model is independently checked by the S5 Kripke model checker
+(verification time is reported separately and excluded from `Total time` for fair
+comparison against solvers that do not verify models).
 
 The legacy solver without DCC/IWB remains in `s5_solver.py` for algorithm comparison.
 
 ## Tests
 
 The standard-library `unittest` suite covers the parser, model checker, solver
-pipeline in both encodings, S5 axioms, DCC cliques, a semantic oracle on small
+pipeline, S5 axioms, DCC cliques and safe-bound fallback, a semantic oracle on small
 formulas, deterministic fuzzing, generator/analysis helpers, and output parsers:
 
 ```bash
@@ -84,17 +87,17 @@ Benchmark code lives in `bench/`; see `bench/README.md` for details.
 - `bench/generate.py`: reproducible generator for one exact S5 formula spec.
 - `bench/sweep.py`: range-based campaign generator with auto-scaled variables,
   fixed modal balance, and a reproducible manifest.
-- `bench/run.py`: runs KhSAT over a folder, merges campaign manifests, and records
+- `bench/run.py`: runs the S5 solver over a folder, merges campaign manifests, and records
   CSV metrics/verdicts while keeping formula worlds separate from solver worlds.
 - `bench/analyze_phase.py`: computes the phase-transition critical ratio per world
   count with the linear regression `ratio = a * worlds + b`, plus difficulty
   peaks.
 - `bench/plot.py`: generates phase-transition and difficulty plots in PNG/SVG.
-- `bench/cheetah.py`: KhSAT-vs-Cheetah runner driven by the versioned variant
+- `bench/cheetah.py`: S5-vs-Cheetah runner driven by the versioned variant
   manifest (`bench/cheetah_variants/v2.0.json`), with automatic family detection
   and optional Docker execution for the legacy Python 2.7 runtime.
 - `bench/cheetah_report.py`: summarizes Cheetah comparison CSV files with verdict
-  agreement, KhSAT/Cheetah winners, timeouts/errors, and median times.
+  agreement, S5/Cheetah winners, timeouts/errors, and median times.
 - `bench/translate.py`: S5-to-IntoHylo conversion with round-trip validation.
 
 Final CSVs are in `results/bell_curve/` and `results/cheetah/`. Large formula sets
@@ -102,22 +105,22 @@ go under `data/formulas/` and are ignored by Git.
 
 ## Docker
 
-A pinned KhSAT image is provided in `Dockerfile`:
+A pinned S5 solver image is provided in `Dockerfile`:
 
 ```bash
-docker-compose run --rm khsat python3 s5_solver_dcc.py -i "E E x"
+docker-compose run --rm s5 python3 s5_solver_dcc.py -i "E E x"
 ```
 
 Cheetah 2.0 uses a separate pinned Python 2.7 image in
 `docker/cheetah/Dockerfile`; see `docker/README.md` for host and container
 comparison commands.
 
-Summarize a comparison CSV, including KhSAT/Cheetah winners and median times:
+Summarize a comparison CSV, including S5/Cheetah winners and median times:
 
 ```bash
 python3 -m bench.cheetah_report \
-  results/raw/cheetah_vs_khsat.csv \
-  --output-summary results/raw/cheetah_vs_khsat_summary.csv
+  results/raw/cheetah_vs_s5.csv \
+  --output-summary results/raw/cheetah_vs_s5_summary.csv
 ```
 
 Use `--group-by family` for a breakdown by variant and formula family; the

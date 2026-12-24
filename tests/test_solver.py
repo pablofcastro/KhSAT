@@ -1,13 +1,11 @@
 import itertools
 import unittest
 
-from khsat.s5 import ast, dcc, parser, solver
-
-ENCODINGS = ("direct", "constraints")
+from s5 import ast, dcc, parser, solver
 
 
-def solve(node, encoding):
-    return solver.solve_ast(node, encoding=encoding, emit=lambda _: None)
+def solve(node):
+    return solver.solve_ast(node, emit=lambda _: None)
 
 
 def brute_force_satisfiable(node, variable_names):
@@ -140,32 +138,24 @@ TEST_CASES = [
 
 class SolverTests(unittest.TestCase):
     def test_formula_cases(self):
-        for encoding in ENCODINGS:
-            for name, formula, expected in TEST_CASES:
-                with self.subTest(encoding=encoding, case=name):
-                    result = solve(formula, encoding)
-                    self.assertEqual(result.status, expected)
-                    if expected == "SAT":
-                        self.assertTrue(result.model_verified)
+        for name, formula, expected in TEST_CASES:
+            with self.subTest(case=name):
+                result = solve(formula)
+                self.assertEqual(result.status, expected)
+                if expected == "SAT":
+                    self.assertTrue(result.model_verified)
 
     def test_parser_roundtrip_in_both_syntaxes(self):
-        for encoding in ENCODINGS:
-            with self.subTest(encoding=encoding):
-                plain = solver.solve_formula(
-                    "A (x | ~y)",
-                    encoding=encoding,
-                    emit=lambda _: None,
-                )
-                intohylo = solver.solve_formula(
-                    "begin [r1] p1 | ~p2 end",
-                    intohylo=True,
-                    encoding=encoding,
-                    emit=lambda _: None,
-                )
-                self.assertEqual(plain.status, "SAT")
-                self.assertEqual(intohylo.status, "SAT")
-                self.assertTrue(plain.model_verified)
-                self.assertTrue(intohylo.model_verified)
+        plain = solver.solve_formula("A (x | ~y)", emit=lambda _: None)
+        intohylo = solver.solve_formula(
+            "begin [r1] p1 | ~p2 end",
+            intohylo=True,
+            emit=lambda _: None,
+        )
+        self.assertEqual(plain.status, "SAT")
+        self.assertEqual(intohylo.status, "SAT")
+        self.assertTrue(plain.model_verified)
+        self.assertTrue(intohylo.model_verified)
 
     def test_small_formulas_against_semantic_oracle(self):
         formula = ast.Or(
@@ -173,9 +163,7 @@ class SolverTests(unittest.TestCase):
             ast.Box(ast.Not(q)),
         )
         expected = "SAT" if brute_force_satisfiable(formula, ["p", "q"]) else "UNSAT"
-        for encoding in ENCODINGS:
-            with self.subTest(encoding=encoding):
-                self.assertEqual(solve(formula, encoding).status, expected)
+        self.assertEqual(solve(formula).status, expected)
 
     def test_dcc_incompatible_cliques(self):
         k3 = ast.And(
@@ -192,16 +180,14 @@ class SolverTests(unittest.TestCase):
                 ast.Diamond(ast.And(ast.Not(p), ast.Not(q))),
             ),
         )
-        for encoding in ENCODINGS:
-            with self.subTest(encoding=encoding):
-                result_k3 = solve(k3, encoding)
-                result_k4 = solve(k4, encoding)
-                self.assertEqual(result_k3.status, "SAT")
-                self.assertEqual(result_k4.status, "SAT")
-                self.assertGreaterEqual(result_k3.max_worlds, 3)
-                self.assertGreaterEqual(result_k4.max_worlds, 4)
-                self.assertTrue(result_k3.model_verified)
-                self.assertTrue(result_k4.model_verified)
+        result_k3 = solve(k3)
+        result_k4 = solve(k4)
+        self.assertEqual(result_k3.status, "SAT")
+        self.assertEqual(result_k4.status, "SAT")
+        self.assertGreaterEqual(result_k3.max_worlds, 3)
+        self.assertGreaterEqual(result_k4.max_worlds, 4)
+        self.assertTrue(result_k3.model_verified)
+        self.assertTrue(result_k4.model_verified)
 
     def test_dcc_basic_bounds(self):
         self.assertEqual(dcc.compute_dcc_worlds(parser.parse("p & ~q")), 1)
@@ -210,9 +196,33 @@ class SolverTests(unittest.TestCase):
             3,
         )
 
-    def test_invalid_encoding(self):
-        with self.assertRaises(ValueError):
-            solver.solve_ast(p, encoding="invalid", emit=lambda _: None)
+    def test_dcc_safe_bound_retry_on_disjunctive_box_conflict(self):
+        formula = (
+            "E a & E b & E c & "
+            "A (~a | ~b | x) & A (~a | ~b | ~x) & "
+            "A (~a | ~c | y) & A (~a | ~c | ~y) & "
+            "A (~b | ~c | z) & A (~b | ~c | ~z)"
+        )
+        lines = []
+        result = solver.solve_formula(formula, emit=lines.append)
+        self.assertEqual(result.status, "SAT")
+        self.assertTrue(result.model_verified)
+        self.assertEqual(result.max_worlds, 2)
+        self.assertEqual(result.worlds_used, 4)
+        self.assertTrue(any("retrying with safe bound W=4" in line for line in lines))
+
+    def test_verbose_and_parse_time(self):
+        lines = []
+        result = solver.solve_formula(
+            "E x & A (x | ~y)",
+            verbose=True,
+            emit=lines.append,
+        )
+        self.assertEqual(result.status, "SAT")
+        self.assertTrue(result.model_verified)
+        self.assertGreater(result.times.parse, 0.0)
+        self.assertGreater(result.times.total, 0.0)
+        self.assertTrue(any("Model Checker: VERIFIED" in line for line in lines))
 
 
 if __name__ == "__main__":

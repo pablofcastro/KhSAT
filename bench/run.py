@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run KhSAT on a folder of formulas and save one CSV row per execution."""
+"""Run the S5 solver on a folder of formulas and save one CSV row per execution."""
 
 import argparse
 import csv
@@ -11,6 +11,7 @@ from pathlib import Path
 from . import common
 
 SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver_dcc.py"
+LEGACY_SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver.py"
 
 CSV_FIELDS = [
     "instance",
@@ -23,7 +24,6 @@ CSV_FIELDS = [
     "boxes",
     "worlds",
     "modal_ratio",
-    "encoding",
     "syntax",
     "run",
     "result",
@@ -48,14 +48,13 @@ CSV_FIELDS = [
 ]
 
 
-def run_solver(solver_script, formula_path, syntax, encoding, timeout):
+def run_solver(solver_script, formula_path, syntax, timeout, extra_args=None):
     command = [
         sys.executable,
         str(solver_script),
         "-f",
         str(formula_path),
-        "--encoding",
-        encoding,
+        *(extra_args or []),
     ]
     if syntax == "intohylo":
         command.append("--intohylo")
@@ -67,7 +66,7 @@ def run_solver(solver_script, formula_path, syntax, encoding, timeout):
             text=True,
             timeout=timeout,
         )
-        metrics = common.parse_khsat_output(process.stdout)
+        metrics = common.parse_s5_output(process.stdout)
         error = ""
         if process.returncode != 0:
             metrics["result"] = "ERR"
@@ -89,7 +88,6 @@ def build_row(
     formula_path,
     run_index,
     syntax,
-    encoding,
     metadata,
     metrics,
     error,
@@ -100,7 +98,6 @@ def build_row(
     row.update(
         {
             "instance": formula_path.name,
-            "encoding": encoding,
             "syntax": syntax,
             "run": run_index,
             "error": error,
@@ -160,20 +157,36 @@ def load_completed_rows(output_path):
     return completed, rows
 
 
-def parse_arguments():
+def parse_arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument(
-        "--encoding", choices=("direct", "constraints"), default="direct"
+        "--legacy",
+        action="store_true",
+        help="Run legacy s5_solver.py (without DCC/IWB) instead of s5_solver_dcc.py",
     )
+    common.add_solver_optimization_args(parser)
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument(
-        "--output", type=Path, default=Path("results/raw/khsat_runs.csv")
+        "--output", type=Path, default=Path("results/raw/s5_runs.csv")
     )
     parser.add_argument("--resume", action="store_true")
-    return parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.legacy and common.solver_config_tag(args):
+        parser.error(
+            "--legacy cannot be combined with s5_solver_dcc.py optimization flags "
+            "(--encoding, --diamond-worlds, --s5nf, --no-iwb)"
+        )
+    return args
+
+
+def resolve_solver_invocation(args):
+    """Return (solver_script, extra_args) for the parsed CLI arguments."""
+    if args.legacy:
+        return LEGACY_SOLVER_SCRIPT, []
+    return SOLVER_SCRIPT, common.solver_cli_flags(args)
 
 
 def main():
@@ -224,6 +237,7 @@ def main():
         if (path.name, str(run_index)) not in completed
     ]
 
+    solver_script, extra_args = resolve_solver_invocation(args)
     with args.output.open("a", newline="", encoding="utf-8") as csv_file:
         writer = csv.DictWriter(csv_file, fieldnames=CSV_FIELDS)
         with ThreadPoolExecutor(max_workers=args.workers) as executor:
@@ -232,11 +246,11 @@ def main():
                 syntax = common.formula_syntax(path)
                 future = executor.submit(
                     run_solver,
-                    SOLVER_SCRIPT,
+                    solver_script,
                     path,
                     syntax,
-                    args.encoding,
                     args.timeout,
+                    extra_args,
                 )
                 futures[future] = (path, run_index, syntax)
 
@@ -247,7 +261,6 @@ def main():
                     path,
                     run_index,
                     syntax,
-                    args.encoding,
                     metadata_cache[path],
                     metrics,
                     error,

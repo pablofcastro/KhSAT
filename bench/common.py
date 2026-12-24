@@ -1,9 +1,11 @@
 """Shared helpers for S5 benchmark scripts."""
 
+import argparse
 import re
 from pathlib import Path
 
-from khsat.s5 import ast, diamond_visitor, nnf, parser
+from s5 import ast, diamond_visitor, nnf, parser
+from s5.solver import DIAMOND_WORLDS_MODES, ENCODINGS, S5NF_MODES
 
 FILENAME_PATTERN = re.compile(
     r"^formula(\d+)-(\d+)-(\d+)-(\d+)-([\d.]+)(?:-([\d.]+))?\.(s5|intohylo)$"
@@ -140,7 +142,7 @@ def empty_solver_metrics():
     }
 
 
-def parse_khsat_output(output):
+def parse_s5_output(output):
     metrics = empty_solver_metrics()
     for line in output.splitlines():
         if "DCC Worlds:" in line:
@@ -161,3 +163,57 @@ def parse_khsat_output(output):
         elif "Model Checker: FAILED" in line:
             metrics["model_verified"] = False
     return metrics
+
+
+def add_solver_optimization_args(arg_parser):
+    """Register the S5 solver optimization flags on a benchmark CLI parser."""
+    arg_parser.add_argument(
+        "--encoding",
+        choices=ENCODINGS,
+        default="direct",
+        help="SAT encoding (default: direct)",
+    )
+    arg_parser.add_argument(
+        "--diamond-worlds",
+        choices=DIAMOND_WORLDS_MODES,
+        default="all",
+        help="Diamond translation mode (default: all)",
+    )
+    arg_parser.add_argument(
+        "--s5nf",
+        choices=S5NF_MODES,
+        default="collapse",
+        help="S5 normal form (default: collapse)",
+    )
+    arg_parser.add_argument(
+        "--iwb",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Enable/disable Incremental World Bound (default: --iwb)",
+    )
+
+
+def solver_cli_flags(args):
+    """Build CLI flags for s5_solver_dcc.py from parsed benchmark args."""
+    return [
+        "--encoding",
+        args.encoding,
+        "--diamond-worlds",
+        args.diamond_worlds,
+        "--s5nf",
+        args.s5nf,
+        "--iwb" if args.iwb else "--no-iwb",
+    ]
+
+
+def solver_config_tag(args):
+    """Return '' for default solver options, or a compact config suffix."""
+    if (
+        args.encoding == "direct"
+        and args.diamond_worlds == "all"
+        and args.s5nf == "collapse"
+        and args.iwb
+    ):
+        return ""
+    iwb_tag = "iwb" if args.iwb else "noiwb"
+    return f"{args.encoding}-{args.diamond_worlds}-{args.s5nf}-{iwb_tag}"

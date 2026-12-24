@@ -8,7 +8,7 @@ One script per purpose:
 - `bench/sweep.py`: campaign generator over worlds, ratios, and auto-scaled or
   fixed variables, with predictive per-world ratio windows and reproducible
   manifests.
-- `bench/run.py`: runs KhSAT on a formula folder and writes one CSV row per run,
+- `bench/run.py`: runs the S5 solver on a formula folder and writes one CSV row per run,
   with timed stages and verdict/model-check status. Supports resume, workers,
   and reading sweep manifests.
 - `bench/analyze_phase.py`: estimates the critical ratio `P(SAT)=0.5` for each
@@ -17,10 +17,10 @@ One script per purpose:
 - `bench/plot.py`: produces phase-transition and difficulty figures in PNG/SVG.
 - `bench/translate.py`: converts an S5 formula file to IntoHylo with round-trip
   validation.
-- `bench/cheetah.py`: KhSAT-vs-Cheetah runner using the versioned variant
+- `bench/cheetah.py`: S5-vs-Cheetah runner using the versioned variant
   manifest, automatic formula-family detection, and optional Docker execution.
 - `bench/cheetah_report.py`: summarizes comparison CSV files with verdict
-  agreement, KhSAT/Cheetah winners, timeouts/errors, and median times.
+  agreement, S5/Cheetah winners, timeouts/errors, and median times.
 
 The plotting dependency is optional:
 
@@ -79,12 +79,12 @@ Each campaign writes `manifest.csv` next to its formulas. The manifest records
 the exact requested and resolved values for each formula and is read
 automatically by `bench.run` when present.
 
-Run KhSAT over the generated campaign:
+Run the S5 solver over the generated campaign (accepts `--encoding {direct,cnf}`,
+`--diamond-worlds {all,fixed}`, `--s5nf {collapse,flatten}`, `--iwb/--no-iwb`):
 
 ```bash
 python3 -m bench.run \
   --folder data/formulas/phase_transition \
-  --encoding direct \
   --workers 4 \
   --timeout 300 \
   --output results/raw/phase_transition.csv \
@@ -147,7 +147,7 @@ python3 -m bench.sweep \
 
 python3 -m bench.run \
   --folder data/formulas/phase_regression_predictive \
-  --encoding direct --workers 4 --timeout 600 \
+  --workers 4 --timeout 600 \
   --output results/raw/phase_regression_predictive.csv --resume
 
 python3 -m bench.analyze_phase results/raw/phase_regression_predictive.csv \
@@ -161,12 +161,10 @@ python3 -m bench.plot results/raw/phase_regression_predictive.csv \
 
 Cheetah flags and algorithm modes are declared in
 `bench/cheetah_variants/v2.0.json`. The manifest records the Cheetah version,
-binary SHA-256, known flags, runtime requirements, and named variants:
+binary SHA-256, runtime requirements, and named variants:
 
 - `default`: standard solve mode.
 - `model`: solve and print the S5 model (`-model`).
-- `minimal-1`, `minimal-2`, `minimal-3`: minimal-model modes.
-- `minimal-4`: minimal-model RC2 mode (requires Python 2.7 and `rc2.py`).
 
 Run the comparison with the Docker runtime (recommended for reproducible
 results) and write the raw comparison CSV, then summarize it:
@@ -175,14 +173,14 @@ results) and write the raw comparison CSV, then summarize it:
 python3 -m bench.cheetah \
   --folder data/formulas/cheetah \
   --cheetah-bin /path/to/S5Cheetah2.0_bin \
-  --cheetah-docker-image khsat-cheetah:2.0 \
+  --cheetah-docker-image s5-cheetah:2.0 \
   --variant default --variant model \
   --workers 4 --timeout 300 \
-  --output results/raw/cheetah_vs_khsat.csv --resume
+  --output results/raw/cheetah_vs_s5.csv --resume
 
 python3 -m bench.cheetah_report \
-  results/raw/cheetah_vs_khsat.csv \
-  --output-summary results/raw/cheetah_vs_khsat_summary.csv
+  results/raw/cheetah_vs_s5.csv \
+  --output-summary results/raw/cheetah_vs_s5_summary.csv
 ```
 
 Run these from the repository root with the project environment (for example,
@@ -190,23 +188,23 @@ Run these from the repository root with the project environment (for example,
 `--workers 1` constant across runs, or use a smaller balanced sample with
 `--runs 3 --workers 1`.
 
-The report counts KhSAT/Cheetah winners among matched SAT/UNSAT pairs with
+The report counts S5/Cheetah winners among matched SAT/UNSAT pairs with
 positive times, and reports timeouts and errors separately:
 
-- `khsat_faster`, `cheetah_faster`, `ties`
+- `s5_faster`, `cheetah_faster`, `ties`
 - `comparable`, `matches`, `mismatches`, `verified_models`
-- `khsat_timeout`, `cheetah_timeout`, `khsat_error`, `cheetah_error`
-- median total times for KhSAT and Cheetah
+- `s5_timeout`, `cheetah_timeout`, `s5_error`, `cheetah_error`
+- median total times for S5 and Cheetah
 - `median_speedup` and `geomean_speedup` where
-  `speedup = total_time_cheetah / total_time_khsat` (greater than `1` means
-  KhSAT is faster)
+  `speedup = total_time_cheetah / total_time_s5` (greater than `1` means
+  S5 is faster)
 
 Group the report by formula family, in addition to the default grouping by
 variant:
 
 ```bash
 python3 -m bench.cheetah_report \
-  results/raw/cheetah_vs_khsat.csv --group-by family
+  results/raw/cheetah_vs_s5.csv --group-by family
 ```
 
 Expected full corpus size is 1962 formulas per variant. With `default` and
@@ -220,14 +218,17 @@ python3 -m bench.cheetah --folder data/formulas/cheetah \
   --cheetah-bin /path/to/S5Cheetah2.0_bin \
   --ld-library-path /path/to/python2.7/lib \
   --variant default --variant model \
-  --output results/raw/cheetah_vs_khsat.csv --resume
+  --output results/raw/cheetah_vs_s5.csv --resume
 ```
 
-Use `--all-variants` to run every manifest variant, repeat `--variant` to select
-specific ones, and `--python2-bin` to provide a Python 2.7 executable for host
-runs. Each CSV row records `manifest`, `variant`, `algorithm`,
-`formula_family`, `syntax`, and `cheetah_args`.
+Repeat `--variant` to select specific variants. The runner also accepts the
+solver optimization flags (`--encoding {direct,cnf}`,
+`--diamond-worlds {all,fixed}`, `--s5nf {collapse,flatten}`, `--iwb/--no-iwb`);
+when `--output` is omitted, non-default options automatically append the config
+tag (e.g. `results/raw/cheetah_vs_s5_cnf-fixed-flatten-noiwb.csv`). Each CSV row
+records `manifest`, `variant`, `algorithm`, `formula_family`, `syntax`, and
+`cheetah_args`.
 
 For legacy runtime isolation, build `docker/cheetah/Dockerfile` and pass
-`--cheetah-docker-image khsat-cheetah:2.0` with `--cheetah-bin` pointing to the
+`--cheetah-docker-image s5-cheetah:2.0` with `--cheetah-bin` pointing to the
 host directory containing `Cheetah2.0`. See `docker/README.md`.

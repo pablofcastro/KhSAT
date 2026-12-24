@@ -3,7 +3,7 @@ import unittest
 from z3 import sat
 
 import s5_solver
-from khsat.s5 import parser
+from s5 import parser
 
 
 class LegacyApiTests(unittest.TestCase):
