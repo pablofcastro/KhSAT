@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "cheetah-2.0",
+  "cheetah_version": "2.0",
+  "binary": "Cheetah2.0",
+  "binary_sha256": "1dd2ef8928362bb43f53461071feff5f71718277e58775ebd4614c654a368222",
+  "runtime": {
+    "python": "2.7.18",
+    "shared_library": "libpython2.7.so.1.0",
+    "notes": "Cheetah2.0 links against libpython2.7.so.1.0."
+  },
+  "default_variant": "default",
+  "variants": {
+    "default": {
+      "description": "Standard Cheetah 2.0 solve mode.",
+      "algorithm": "solve",
+      "args": []
+    },
+    "model": {
+      "description": "Solve and print the S5 model.",
+      "algorithm": "solve+model",
+      "args": ["-model"]
+    }
+  }
+}

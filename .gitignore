@@ -210,3 +210,18 @@ Benchmark/.DS_Store
 Benchmark/generator/.DS_Store
 Benchmark/generator/.vscode/launch.json
 profile_results.txt
+
+# Local benchmark datasets and raw intermediate runs
+data/formulas/
+results/archive/
+results/raw/
+S5/data/formulas/
+S5/results/archive/
+S5/results/raw/
+PLAN_TESIS.md
+
+# Local AI / Antigravity agent customizations
+AGENTS.md
+GEMINI.md
+.agents/
+.agent/

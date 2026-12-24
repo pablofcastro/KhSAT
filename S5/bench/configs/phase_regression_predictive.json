@@ -1,0 +1,23 @@
+{
+  "campaign": "phase_regression_predictive",
+  "seed": 20261221,
+  "replicates": 10,
+  "near_replicates": 20,
+  "near_window": 0.5,
+  "clause_size": 3,
+  "worlds": [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+  "ratio": {
+    "mode": "predictive",
+    "slope": 0.005,
+    "intercept": 5.2,
+    "window": 1.5,
+    "step": 0.25,
+    "min": 4.5
+  },
+  "diamond_offset": 10,
+  "variables": {
+    "mode": "fixed",
+    "value": 120
+  },
+  "output_dir": "data/formulas/phase_regression_predictive"
+}

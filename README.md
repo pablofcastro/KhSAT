@@ -1,10 +1,10 @@
 # Project Name
 
-A SAT solver for the logics S5 and the Knowing-How logic KH.
+A SAT solver for the modal logic **S5** and the Knowing-How logic **Kh**.
 
 The algorithm for S5 is based on the paper:
 
-*Thomas Caridroit, Jean-Marie Lagniez, Daniel Le Berre, Tiago de Lima, Valentin Montmirail.  A SAT Based Approach for Solving the Modal Logic S5-Satisfiability Problem Thirty-First AAAI Conference on Artificial Intelligence, Feb 2017, San Francisco, United States*
+*Thomas Caridroit, Jean-Marie Lagniez, Daniel Le Berre, Tiago de Lima, Valentin Montmirail. A SAT Based Approach for Solving the Modal Logic S5-Satisfiability Problem. Thirty-First AAAI Conference on Artificial Intelligence (AAAI 2017), Feb 2017, San Francisco, United States.*
 
 The Knowing-how logic is the one presented at:
 
@@ -12,139 +12,109 @@ The Knowing-how logic is the one presented at:
 
 # Requirements
 
-- Python **>3.0**
-- Lark library for python
-- z3 library for python
+- Python **3.10+**
+- `lark` library for Python
+- `z3-solver` library for Python
 
-Install them with :
+Install them from `S5/`:
+```bash
+cd S5
+pip install .
 ```
-pip install lark 
-```
-and
-```
-pip install z3-solver
+Or individually:
+```bash
+pip install lark z3-solver
 ```
 
-Note: In some system you have to use the command `python3` and `pip3` instead of `python` and `pip`.
+Note: On some systems you have to use `python3` and `pip3` instead of `python` and `pip`.
 
 ## Ubuntu
-In UBUNTU and other Linux distributions you can also install them using apt-get, for instance:
-
+In Ubuntu and other Linux distributions you can also install them using `apt`:
+```bash
+sudo apt install python3-lark python3-z3
 ```
-sudo apt install python3-lark
-```
-For installing Lark, and:
-```
-sudo apt install python3-z3
-```
-for installing Z3.
 
 # Usage
 
 ## SAT for S5
 
-First you have to go to the main folder. For example, if the main folder is `KhSAT`:
-```
-cd KhSAT
-```
-Now, from the command line you can execute:
+The S5 solver (with DCC, S5-NF, IWB, CNF encodings, Kripke model verification, tests, and benchmarks) lives in the `S5/` folder. See [`S5/README.md`](S5/README.md) for full details.
 
-```
-python s5_solver.py
+```bash
+cd S5
+python3 s5_solver.py -i "E E x"
 ```
 
-and you will see all the options for the SAT solver. A simple example:
+This checks whether the S5 formula `E(E(x))` is SAT and verifies the Kripke model.
 
-```
-python s5_solver.py -i "E E x"
+Examples with files, IntoHylo syntax, optimized CNF mode, and legacy mode (without DCC/IWB):
+
+```bash
+python3 s5_solver.py -f ../Examples/formula1.s5
+python3 s5_solver.py --intohylo -f path/to/formula.intohylo
+python3 s5_solver.py --encoding cnf --diamond-worlds fixed --s5nf flatten --no-iwb -i "E E x"
+python3 s5_solver.py --legacy -i "E E x"
 ```
 
-This will check whether the S5 formula "E(E(X))" is SAT.
-
-THh S5 SAT solver also accepts files as inputs with the option -f. For example:
-
-```
-python s5_solver.py -f Examples/formula1.s5
-```
+Run `python3 s5_solver.py --help` to see all options.
 
 ## SAT for Kh
 
 The command line:
-```
+```bash
 python kh_solver.py
 ```
-executes the solver for Kh formulas, it takes a plain Kh formulas without nested modalities of the style:
-```
+executes the solver for Kh formulas, taking plain Kh formulas without nested modalities of the style:
+```text
 Kh(p,q);Kh(s,t);~Kh(p,t)
 ```
-and checks whether the given collection of knowing hows is sat or not.
+and checks whether the given collection of knowing-hows is SAT or not.
 
-The command takes a formula from the command line (with the -i option) or from a file. For example:
-```
-python kh_solver -i 'Kh(p,q);Kh(s,t);~Kh(p,t)'
-```
-checks the satisfiability of the given formula.
-
-For checking the satisfiability of a formula in a file you have to use the option -f. For example:
-
-```
-python kh_solver -i Examples/formula1.kh
+The command takes a formula from the command line (with `-i`) or from a file (with `-f`). For example:
+```bash
+python kh_solver.py -i 'Kh(p,q);Kh(s,t);~Kh(p,t)'
+python kh_solver.py -f Examples/formula1.kh
 ```
 
-The option -v activates the verbose mode, the tool will display useful information about the result obtained (SAT or UNSAT).
+The option `-v` activates verbose mode.
 
 # Syntax
 
-The syntax for a S5 formula is:
+The syntax for an S5 formula is:
 
-- "&" : Boolean and
-- "|" : Boolean or
-- "~" : Boolean not
-- "A" : box modality
-- "E" : diamond modality
- 
-for Knowing-how formulas you have the knowing how modality, without nested modalities, i.e.:
-```
+- `&` : Boolean and
+- `|` : Boolean or (`|` binds tighter than `&`)
+- `~` : Boolean not
+- `A` : box modality
+- `E` : diamond modality
+
+With `--intohylo`, formulas are enclosed by `begin` ... `end`, using `<r1>` (diamond), `[r1]` (box), `->`, and `<->`.
+
+For Knowing-how formulas you have the knowing-how modality without nested modalities:
+```text
 Kh(A,B)
 ```
-where `A` and `B` are Boolean formulas without modalities. 
+where `A` and `B` are Boolean formulas without modalities.
 
 # Benchmark
 
-A benchmark is provided with the tool in the folder `Benchmark` as well as several scripts for  running the benchmark.
+- **S5 benchmarks, tests, and Cheetah 2.0 comparison**: see [`S5/README.md`](S5/README.md) and [`S5/bench/README.md`](S5/bench/README.md).
+- **Kh benchmark**: provided in the folder `Benchmark/` as well as scripts in `Benchmark/scripts/`.
 
-The benchmark consists of 500 randomly generated formulas as follows. For each 1 ≤ k ≤ 50, we generated 10 formulas with p positive occurrences of the Kh modality and q occurrences of ~Kh, where p is chosen uniformly at random from the interval [0, k]. Similarly, q is chosen uniformly at random from the interval [0, k−p]. 
+The Kh benchmark consists of 500 randomly generated formulas (for each `1 <= k <= 50`, 10 formulas with `p` positive occurrences of `Kh` and `q` occurrences of `~Kh`). Typically you don't need to regenerate it (`Benchmark/scripts/main.py`).
 
-The folder `Benchmark/scripts` contains scripts for generating and running the benchmark.
+## Running the Kh Benchmark
 
-Typically you don't need to generate the benchamrk again. In the case you want to do it, the script `Benchmark/scripts/main.py` can be used for generating the benchmark. 
-
-**If you generate again the benchmark the generated files will differ from the ones in the repository since they are ramdomly generated**
-
-## Running the Benchmark
-
-For running the batch you can use the script `Benchmark/scripts/run_benchmark.py` (from the main folder), you can run the benchmark by batches with the option --batch. For instance:
-
-```
+```bash
 cd Benchmark/scripts/
-python run_benchmark --batch 1
+python run_benchmark.py --batch 1
 ```
-runs the first batch of the examples consisting of formulas with k <= 10, as explained above. Similarly, you can run the script with 1,2,3,4,5.
-The results of the benchmark are saved in files .csv in files corresponding to the argument, for instance, in the example above you will get a 
-file output-batch1.csv
-
-## Generating the graphic
-
-If you want to generate a plot from the results wout can use the script `generate_plot.py`.
-
-```
+Results are saved as `.csv` files (e.g. `output-batch1.csv`). To generate plots:
+```bash
 cd Benchmark/scripts/
 python generate_plot.py
 ```
 
-this generates the plot. 
-
 # License
 
-SATKh is distributed under GPL V3.0 License.
-
+Distributed under the GPL v3.0 License.

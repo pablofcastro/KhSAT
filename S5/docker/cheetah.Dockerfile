@@ -1,0 +1,7 @@
+FROM python:2.7.18-buster@sha256:d8fac68ebdc45b8d66d53f1ed6c1532da81109a8f5532a6ca0c951ed31107d70
+
+ENV PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /opt/cheetah
+
+ENTRYPOINT ["/opt/cheetah/Cheetah2.0"]
