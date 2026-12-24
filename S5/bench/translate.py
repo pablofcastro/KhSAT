@@ -10,7 +10,7 @@ from lark.exceptions import UnexpectedInput
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from s5 import ast, parser
+from core import ast, parser
 
 
 def _to_intohylo(node, variables):

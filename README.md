@@ -1,128 +1,120 @@
-# S5 SAT Solver with DCC and IWB
+# Project Name
 
-This solver decides satisfiability for modal logic S5 using a SAT-based translation with
-Diamond Conflict Coloring (DCC) and Incremental World Bound (IWB). The implementation
-follows the SAT-based S5 approach of Caridroit, Lagniez, Le Berre, de Lima, and
-Montmirail (AAAI 2017).
+A SAT solver for the modal logic **S5** and the Knowing-How logic **Kh**.
 
-## Requirements
+The algorithm for S5 is based on the paper:
 
-- Python 3.10+ (tested with Python 3.15)
-- `lark` and `z3-solver` (versions pinned in `pyproject.toml`)
+*Thomas Caridroit, Jean-Marie Lagniez, Daniel Le Berre, Tiago de Lima, Valentin Montmirail. A SAT Based Approach for Solving the Modal Logic S5-Satisfiability Problem. Thirty-First AAAI Conference on Artificial Intelligence (AAAI 2017), Feb 2017, San Francisco, United States.*
 
+The Knowing-how logic is the one presented at:
+
+*Y. Wang. A logic of knowing how. In 5th International Workshop on Logic, Rationality, and Interaction (LORI 2015), volume 9394 of Lecture Notes in Computer Science, pages 392–405. Springer, 2015.*
+
+# Requirements
+
+- Python **3.10+**
+- `lark` library for Python
+- `z3-solver` library for Python
+
+Install them from `S5/`:
 ```bash
+cd S5
 pip install .
 ```
+Or individually:
+```bash
+pip install lark z3-solver
+```
 
-## Formula syntax
+Note: On some systems you have to use `python3` and `pip3` instead of `python` and `pip`.
 
-### Default S5 syntax
+## Ubuntu
+In Ubuntu and other Linux distributions you can also install them using `apt`:
+```bash
+sudo apt install python3-lark python3-z3
+```
 
-- `E` diamond, `A` box.
-- `~` negation, `&` conjunction, `|` disjunction.
-- `true` and `false` constants; parentheses for grouping.
-- `|` binds tighter than `&`, so `x | y & z` means `(x | y) & z`.
-- Variables start with a lowercase letter or `_`.
+# Usage
 
+## SAT for S5
+
+The S5 solver (with DCC, S5-NF, IWB, CNF encodings, Kripke model verification, tests, and benchmarks) lives in the `S5/` folder. See [`S5/README.md`](S5/README.md) for full details.
+
+```bash
+cd S5
+python3 s5_solver.py -i "E E x"
+```
+
+This checks whether the S5 formula `E(E(x))` is SAT and verifies the Kripke model.
+
+Examples with files, IntoHylo syntax, optimized CNF mode, and legacy mode (without DCC/IWB):
+
+```bash
+python3 s5_solver.py -f ../Examples/formula1.s5
+python3 s5_solver.py --intohylo -f path/to/formula.intohylo
+python3 s5_solver.py --encoding cnf --diamond-worlds fixed --s5nf flatten --no-iwb -i "E E x"
+python3 s5_solver.py --legacy -i "E E x"
+```
+
+Run `python3 s5_solver.py --help` to see all options.
+
+## SAT for Kh
+
+The command line:
+```bash
+python kh_solver.py
+```
+executes the solver for Kh formulas, taking plain Kh formulas without nested modalities of the style:
 ```text
-E x
-A (x | ~y)
-E E x
+Kh(p,q);Kh(s,t);~Kh(p,t)
+```
+and checks whether the given collection of knowing-hows is SAT or not.
+
+The command takes a formula from the command line (with `-i`) or from a file (with `-f`). For example:
+```bash
+python kh_solver.py -i 'Kh(p,q);Kh(s,t);~Kh(p,t)'
+python kh_solver.py -f Examples/formula1.kh
 ```
 
-### IntoHylo syntax (`--intohylo`)
+The option `-v` activates verbose mode.
 
-Formulas are enclosed by `begin` and `end`. `<r1>` is diamond, `[r1]` is box;
-`->` and `<->` are supported. Variables are `p1`, `p2`, ... and relations `r1`, `r2`, ...
+# Syntax
 
+The syntax for an S5 formula is:
+
+- `&` : Boolean and
+- `|` : Boolean or (`|` binds tighter than `&`)
+- `~` : Boolean not
+- `A` : box modality
+- `E` : diamond modality
+
+With `--intohylo`, formulas are enclosed by `begin` ... `end`, using `<r1>` (diamond), `[r1]` (box), `->`, and `<->`.
+
+For Knowing-how formulas you have the knowing-how modality without nested modalities:
 ```text
-begin <r1> p1 end
-begin [r1] (p1 | ~p2) end
-begin p1 -> <r1> p2 end
+Kh(A,B)
 ```
+where `A` and `B` are Boolean formulas without modalities.
 
-## Usage
+# Benchmark
+
+- **S5 benchmarks, tests, and Cheetah 2.0 comparison**: see [`S5/README.md`](S5/README.md) and [`S5/bench/README.md`](S5/bench/README.md).
+- **Kh benchmark**: provided in the folder `Benchmark/` as well as scripts in `Benchmark/scripts/`.
+
+The Kh benchmark consists of 500 randomly generated formulas (for each `1 <= k <= 50`, 10 formulas with `p` positive occurrences of `Kh` and `q` occurrences of `~Kh`). Typically you don't need to regenerate it (`Benchmark/scripts/main.py`).
+
+## Running the Kh Benchmark
 
 ```bash
-# Default configuration (direct Z3 AST, DCC+IWB, collapse)
-python3 s5_solver_dcc.py -i "E E x"
-
-# Optimized Cheetah-style configuration (integer DIMACS CNF, fixed diamond worlds, depth-1 flatten, no IWB)
-python3 s5_solver_dcc.py --encoding cnf --diamond-worlds fixed --s5nf flatten --no-iwb -i "E E x"
-
-# Files and IntoHylo
-python3 s5_solver_dcc.py -f Examples/formula1.s5
-python3 s5_solver_dcc.py --intohylo -f Examples/formula1.intohylo
+cd Benchmark/scripts/
+python run_benchmark.py --batch 1
 ```
-
-Options: `-i/--inline`, `-f/--file`, `-v/--verbose`, `--intohylo`,
-`--encoding {direct,cnf}`, `--diamond-worlds {all,fixed}`,
-`--s5nf {collapse,flatten}`, `--iwb` / `--no-iwb`.
-
-The solver prints one line per stage (`Parse`, `NNF/Simplify`, `DCC`,
-`SAT translation`, `Z3 setup`, `Z3 solving`, `Model verification`) with stage times.
-For SAT answers, the model is independently checked by the S5 Kripke model checker
-(verification time is reported separately and excluded from `Total time` for fair
-comparison against solvers that do not verify models).
-
-The legacy solver without DCC/IWB remains in `s5_solver.py` for algorithm comparison.
-
-## Tests
-
-The standard-library `unittest` suite covers the parser, model checker, solver
-pipeline, S5 axioms, DCC cliques and safe-bound fallback, a semantic oracle on small
-formulas, deterministic fuzzing, generator/analysis helpers, and output parsers:
-
+Results are saved as `.csv` files (e.g. `output-batch1.csv`). To generate plots:
 ```bash
-python3 -m unittest discover -s tests -v
+cd Benchmark/scripts/
+python generate_plot.py
 ```
 
-No external test runner is required. SAT models are always verified; timing values
-are not asserted in tests.
+# License
 
-## Benchmarks and experiments
-
-Benchmark code lives in `bench/`; see `bench/README.md` for details.
-
-- `bench/generate.py`: reproducible generator for one exact S5 formula spec.
-- `bench/sweep.py`: range-based campaign generator with auto-scaled variables,
-  fixed modal balance, and a reproducible manifest.
-- `bench/run.py`: runs the S5 solver over a folder, merges campaign manifests, and records
-  CSV metrics/verdicts while keeping formula worlds separate from solver worlds.
-- `bench/analyze_phase.py`: computes the phase-transition critical ratio per world
-  count with the linear regression `ratio = a * worlds + b`, plus difficulty
-  peaks.
-- `bench/plot.py`: generates phase-transition and difficulty plots in PNG/SVG.
-- `bench/cheetah.py`: S5-vs-Cheetah runner driven by the versioned variant
-  manifest (`bench/cheetah_variants/v2.0.json`), with automatic family detection
-  and optional Docker execution for the legacy Python 2.7 runtime.
-- `bench/cheetah_report.py`: summarizes Cheetah comparison CSV files with verdict
-  agreement, S5/Cheetah winners, timeouts/errors, and median times.
-- `bench/translate.py`: S5-to-IntoHylo conversion with round-trip validation.
-
-Final CSVs are in `results/bell_curve/` and `results/cheetah/`. Large formula sets
-go under `data/formulas/` and are ignored by Git.
-
-## Docker
-
-A pinned S5 solver image is provided in `Dockerfile`:
-
-```bash
-docker-compose run --rm s5 python3 s5_solver_dcc.py -i "E E x"
-```
-
-Cheetah 2.0 uses a separate pinned Python 2.7 image in
-`docker/cheetah/Dockerfile`; see `docker/README.md` for host and container
-comparison commands.
-
-Summarize a comparison CSV, including S5/Cheetah winners and median times:
-
-```bash
-python3 -m bench.cheetah_report \
-  results/raw/cheetah_vs_s5.csv \
-  --output-summary results/raw/cheetah_vs_s5_summary.csv
-```
-
-Use `--group-by family` for a breakdown by variant and formula family; the
-default groups by variant. See `bench/README.md` for the full Cheetah comparison
-workflow.
+Distributed under the GPL v3.0 License.

@@ -20,7 +20,7 @@ from . import common
 
 MANIFEST_DIR = Path(__file__).with_name("cheetah_variants")
 DEFAULT_MANIFEST = MANIFEST_DIR / "v2.0.json"
-SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver_dcc.py"
+SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver.py"
 
 CSV_FIELDS = [
     "variant",

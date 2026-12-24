@@ -18,7 +18,7 @@ import unittest
 from z3 import sat
 
 from bench import common
-from s5 import ast, dcc, encodings, legacy, nnf, normal_form, parser, solver, to_cnf
+from core import ast, dcc, encodings, legacy, nnf, normal_form, parser, solver, to_cnf
 
 ALL_CONFIGS = list(
     itertools.product(

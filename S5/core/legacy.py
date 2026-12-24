@@ -1,8 +1,5 @@
 """Legacy direct encoding without DCC/IWB, kept for comparison experiments."""
 
-import argparse
-import os
-import sys
 import time
 
 from z3 import Solver, sat
@@ -68,40 +65,3 @@ def solve_formula(formula, intohylo=False, verbose=False):
     print(f"Z3 time: {z3_time:.6f}")
     print(f"Total time: {overall_time:.6f}")
     return result == sat
-
-
-def validate_file(path):
-    if not os.path.exists(path):
-        raise argparse.ArgumentTypeError(f"Couldn't find {path}.")
-    return path
-
-
-def main(argv=None):
-    arg_parser = argparse.ArgumentParser(
-        description="Legacy S5 solver without DCC/IWB"
-    )
-    arg_parser.add_argument("-v", "--verbose", action="store_true")
-    arg_parser.add_argument(
-        "-f", "--file", dest="file", type=validate_file, metavar="FILE"
-    )
-    arg_parser.add_argument("--intohylo", action="store_true")
-    arg_parser.add_argument("-i", "--inline", dest="form", metavar="FORMULA")
-    args = arg_parser.parse_args(argv)
-
-    if args.form:
-        solve_formula(args.form, intohylo=args.intohylo, verbose=args.verbose)
-    elif args.file:
-        with open(args.file, "r", encoding="utf-8") as formula_file:
-            solve_formula(
-                formula_file.read(),
-                intohylo=args.intohylo,
-                verbose=args.verbose,
-            )
-    else:
-        arg_parser.print_help(sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

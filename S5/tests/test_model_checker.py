@@ -1,7 +1,7 @@
 import unittest
 
-from s5 import ast
-from s5.model_checker import S5ModelChecker
+from core import ast
+from core.model_checker import S5ModelChecker
 
 
 class ModelCheckerTests(unittest.TestCase):

@@ -18,4 +18,4 @@ bench = [
 ]
 
 [tool.setuptools]
-packages = ["s5"]
+packages = ["core"]

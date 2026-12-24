@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Command-line wrapper and compatibility API for the legacy S5 solver."""
+"""Command-line entrypoint for the S5 SAT solver."""
 
-from s5.legacy import get_model, main, solve_formula
+from core.solver import get_model, main, solve_formula
 
 __all__ = ["get_model", "main", "solve_formula"]
 

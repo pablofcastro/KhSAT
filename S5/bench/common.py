@@ -4,8 +4,8 @@ import argparse
 import re
 from pathlib import Path
 
-from s5 import ast, diamond_visitor, nnf, parser
-from s5.solver import DIAMOND_WORLDS_MODES, ENCODINGS, S5NF_MODES
+from core import ast, diamond_visitor, nnf, parser
+from core.solver import DIAMOND_WORLDS_MODES, ENCODINGS, S5NF_MODES
 
 FILENAME_PATTERN = re.compile(
     r"^formula(\d+)-(\d+)-(\d+)-(\d+)-([\d.]+)(?:-([\d.]+))?\.(s5|intohylo)$"
@@ -194,7 +194,7 @@ def add_solver_optimization_args(arg_parser):
 
 
 def solver_cli_flags(args):
-    """Build CLI flags for s5_solver_dcc.py from parsed benchmark args."""
+    """Build CLI flags for s5_solver.py from parsed benchmark args."""
     return [
         "--encoding",
         args.encoding,

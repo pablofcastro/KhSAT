@@ -1,6 +1,6 @@
 import unittest
 
-from s5 import ast, parser
+from core import ast, parser
 
 
 class ParserTests(unittest.TestCase):

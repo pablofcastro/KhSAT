@@ -1,7 +1,7 @@
 import random
 import unittest
 
-from s5 import ast, solver
+from core import ast, solver
 
 VARIABLES = ["p", "q", "r", "s"]
 

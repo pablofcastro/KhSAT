@@ -229,6 +229,6 @@ tag (e.g. `results/raw/cheetah_vs_s5_cnf-fixed-flatten-noiwb.csv`). Each CSV row
 records `manifest`, `variant`, `algorithm`, `formula_family`, `syntax`, and
 `cheetah_args`.
 
-For legacy runtime isolation, build `docker/cheetah/Dockerfile` and pass
+For legacy runtime isolation, build `docker/cheetah.Dockerfile` and pass
 `--cheetah-docker-image s5-cheetah:2.0` with `--cheetah-bin` pointing to the
-host directory containing `Cheetah2.0`. See `docker/README.md`.
+host directory containing `Cheetah2.0`. See `README.md`.

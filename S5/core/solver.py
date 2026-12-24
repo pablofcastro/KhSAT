@@ -8,7 +8,8 @@ from dataclasses import dataclass
 
 from z3 import Bool, Solver, is_and, is_true, main_ctx, sat, unknown, unsat
 
-from . import dcc, encodings, nnf, normal_form, parser, to_cnf
+from . import dcc, encodings, legacy, nnf, normal_form, parser, to_cnf
+from .legacy import get_model
 from .model_checker import S5ModelChecker
 
 sys.setrecursionlimit(100000)
@@ -455,12 +456,43 @@ def main(argv=None):
         default=True,
         help="Enable/disable Incremental World Bound (default: --iwb)",
     )
+    arg_parser.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Run legacy direct encoding without DCC/IWB",
+    )
     arg_parser.add_argument("-i", "--inline", dest="form", metavar="FORMULA")
     args = arg_parser.parse_args(argv)
 
+    if args.legacy and (
+        args.encoding != "direct"
+        or args.diamond_worlds != "all"
+        or args.s5nf != "collapse"
+        or not args.iwb
+    ):
+        arg_parser.error(
+            "--legacy cannot be combined with optimization flags "
+            "(--encoding, --diamond-worlds, --s5nf, --no-iwb)"
+        )
+
     if args.form:
+        formula_text = args.form
+    elif args.file:
+        with open(args.file, "r", encoding="utf-8") as formula_file:
+            formula_text = formula_file.read()
+    else:
+        arg_parser.print_help(sys.stderr)
+        return 1
+
+    if args.legacy:
+        legacy.solve_formula(
+            formula_text,
+            intohylo=args.intohylo,
+            verbose=args.verbose,
+        )
+    else:
         solve_formula(
-            args.form,
+            formula_text,
             intohylo=args.intohylo,
             encoding=args.encoding,
             diamond_worlds=args.diamond_worlds,
@@ -468,20 +500,6 @@ def main(argv=None):
             enable_iwb=args.iwb,
             verbose=args.verbose,
         )
-    elif args.file:
-        with open(args.file, "r", encoding="utf-8") as formula_file:
-            solve_formula(
-                formula_file.read(),
-                intohylo=args.intohylo,
-                encoding=args.encoding,
-                diamond_worlds=args.diamond_worlds,
-                s5nf=args.s5nf,
-                enable_iwb=args.iwb,
-                verbose=args.verbose,
-            )
-    else:
-        arg_parser.print_help(sys.stderr)
-        return 1
     return 0
 
 

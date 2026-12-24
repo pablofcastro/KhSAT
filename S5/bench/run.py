@@ -10,8 +10,7 @@ from pathlib import Path
 
 from . import common
 
-SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver_dcc.py"
-LEGACY_SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver.py"
+SOLVER_SCRIPT = Path(__file__).resolve().parents[1] / "s5_solver.py"
 
 CSV_FIELDS = [
     "instance",
@@ -163,7 +162,7 @@ def parse_arguments(argv=None):
     parser.add_argument(
         "--legacy",
         action="store_true",
-        help="Run legacy s5_solver.py (without DCC/IWB) instead of s5_solver_dcc.py",
+        help="Run legacy encoding (without DCC/IWB) via s5_solver.py --legacy",
     )
     common.add_solver_optimization_args(parser)
     parser.add_argument("--runs", type=int, default=1)
@@ -176,7 +175,7 @@ def parse_arguments(argv=None):
     args = parser.parse_args(argv)
     if args.legacy and common.solver_config_tag(args):
         parser.error(
-            "--legacy cannot be combined with s5_solver_dcc.py optimization flags "
+            "--legacy cannot be combined with s5_solver.py optimization flags "
             "(--encoding, --diamond-worlds, --s5nf, --no-iwb)"
         )
     return args
@@ -185,7 +184,7 @@ def parse_arguments(argv=None):
 def resolve_solver_invocation(args):
     """Return (solver_script, extra_args) for the parsed CLI arguments."""
     if args.legacy:
-        return LEGACY_SOLVER_SCRIPT, []
+        return SOLVER_SCRIPT, ["--legacy"]
     return SOLVER_SCRIPT, common.solver_cli_flags(args)
 
 

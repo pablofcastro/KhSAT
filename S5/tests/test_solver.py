@@ -1,7 +1,7 @@
 import itertools
 import unittest
 
-from s5 import ast, dcc, parser, solver
+from core import ast, dcc, parser, solver
 
 
 def solve(node):

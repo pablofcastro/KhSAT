@@ -33,7 +33,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertIn("E", text)
         self.assertIn("A", text)
 
-        from s5 import solver
+        from core import solver
 
         result = solver.solve_formula(text, emit=lambda _: None)
         self.assertIn(result.status, ("SAT", "UNSAT"))
@@ -473,8 +473,8 @@ class LegacyRunnerTests(unittest.TestCase):
     def test_legacy_flag_selects_legacy_solver_and_rejects_opt_flags(self):
         args = run.parse_arguments(["--folder", "Examples", "--legacy"])
         script, extra_args = run.resolve_solver_invocation(args)
-        self.assertEqual(script, run.LEGACY_SOLVER_SCRIPT)
-        self.assertEqual(extra_args, [])
+        self.assertEqual(script, run.SOLVER_SCRIPT)
+        self.assertEqual(extra_args, ["--legacy"])
 
         with self.assertRaises(SystemExit):
             run.parse_arguments(
